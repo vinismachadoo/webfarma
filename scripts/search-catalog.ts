@@ -7,16 +7,24 @@ if (!query) {
   process.exit(1)
 }
 
-for (const group of searchCompared(query)) {
-  console.log(`\n${group.name}`)
-  console.log(
-    `  ${group.brand ?? "sem marca"}${group.activeIngredient ? ` · ${group.activeIngredient}` : ""} · EAN ${group.ean ?? "—"}`
-  )
-  for (const offer of group.offers) {
-    const price = offer.price == null ? "sem preço" : `R$ ${offer.price.toFixed(2)}`
-    const best = offer.price === group.cheapestPrice ? " ← melhor" : ""
+async function main() {
+  for (const group of await searchCompared(query)) {
+    console.log(`\n${group.name}`)
     console.log(
-      `  ${price.padEnd(12)} ${PHARMACY_LABELS[offer.pharmacy]}${best}`
+      `  ${group.brand ?? "sem marca"}${group.activeIngredient ? ` · ${group.activeIngredient}` : ""} · EAN ${group.ean ?? "—"}`
     )
+    for (const offer of group.offers) {
+      const price = offer.price == null ? "sem preço" : `R$ ${offer.price.toFixed(2)}`
+      const best = offer.price === group.cheapestPrice ? " ← melhor" : ""
+      console.log(
+        `  ${price.padEnd(12)} ${PHARMACY_LABELS[offer.pharmacy]}${best}`
+      )
+    }
   }
+  process.exit(0)
 }
+
+main().catch((error) => {
+  console.error(error)
+  process.exit(1)
+})

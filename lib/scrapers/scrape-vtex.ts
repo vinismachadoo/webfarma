@@ -23,7 +23,7 @@ export async function scrapeVtexStore(store: VtexStore, options: ScrapeOptions =
   const seen = new Set<string>()
   let upserted = 0
 
-  const persist = (products: VtexProduct[]) => {
+  const persist = async (products: VtexProduct[]) => {
     const offers: CatalogOffer[] = []
 
     for (const product of products) {
@@ -36,7 +36,7 @@ export async function scrapeVtexStore(store: VtexStore, options: ScrapeOptions =
     }
 
     if (offers.length === 0) return 0
-    upsertOffers(offers)
+    await upsertOffers(offers)
     upserted += offers.length
     return offers.length
   }
@@ -53,7 +53,7 @@ export async function scrapeVtexStore(store: VtexStore, options: ScrapeOptions =
 
   if (options.query) {
     for await (const page of client.paginateQuery(options.query)) {
-      persist(page.products)
+      await persist(page.products)
       report(`query:${options.query}`, page.page, page.total)
       if (options.maxProducts && upserted >= options.maxProducts) break
     }
@@ -72,7 +72,7 @@ export async function scrapeVtexStore(store: VtexStore, options: ScrapeOptions =
 
   for (const path of paths) {
     for await (const page of client.paginatePath(path)) {
-      persist(page.products)
+      await persist(page.products)
       report(page.path, page.page, page.total)
       if (options.maxProducts && upserted >= options.maxProducts) {
         return { pharmacy: store.slug, upserted, scrapedAt }

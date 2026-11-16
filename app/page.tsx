@@ -92,9 +92,9 @@ export default async function Page({
   const params = await searchParams
   const query = firstParam(params.q)
   const refine = parseCatalogRefine(params)
-  const total = countOffers()
-  const byPharmacy = countOffersByPharmacy()
-  const matches = query ? searchCompared(query) : []
+  const total = await countOffers()
+  const byPharmacy = await countOffersByPharmacy()
+  const matches = query ? await searchCompared(query) : []
   const bounds = priceBounds(matches)
   const groups = refineGroups(matches, refine)
   const bins = priceHistogram(

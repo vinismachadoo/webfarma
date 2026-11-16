@@ -1,262 +1,199 @@
-import { cheapestAvailablePrice } from "@/lib/catalog/price"
 import fs from "node:fs"
 import path from "node:path"
-import Database from "better-sqlite3"
+import { Pool } from "pg"
+import { cheapestAvailablePrice } from "@/lib/catalog/price"
+import { SCHEMA_SQL } from "@/lib/db/schema"
 import type { CatalogOffer, ComparisonGroup, PharmacySlug } from "@/lib/scrapers/types"
 
-const DATA_DIR = path.join(process.cwd(), "data")
-const DB_PATH = path.join(DATA_DIR, "catalog.sqlite")
+function loadEnvLocal() {
+  if (process.env.DATABASE_URL) return
+  const envPath = path.join(process.cwd(), ".env.local")
+  if (!fs.existsSync(envPath)) return
+  const raw = fs.readFileSync(envPath, "utf8")
+  for (const line of raw.split("\n")) {
+    const match = /^([A-Z0-9_]+)=(.*)$/.exec(line.trim())
+    if (!match) continue
+    const [, key, value] = match
+    if (!(key in process.env)) {
+      process.env[key] = value.replace(/^"(.*)"$/, "$1")
+    }
+  }
+}
 
-let db: Database.Database | null = null
+loadEnvLocal()
 
-export function getCatalogDb() {
-  if (db) return db
+let pool: Pool | null = null
+let schemaReady: Promise<void> | null = null
 
-  fs.mkdirSync(DATA_DIR, { recursive: true })
-  db = new Database(DB_PATH)
-  db.pragma("journal_mode = WAL")
-  migrate(db)
+export function getPool() {
+  if (pool) return pool
+  const connectionString = process.env.DATABASE_URL
+  if (!connectionString) {
+    throw new Error("DATABASE_URL não definida (verifique .env.local)")
+  }
+  pool = new Pool({ connectionString })
+  return pool
+}
+
+async function getDb() {
+  const db = getPool()
+  if (!schemaReady) {
+    schemaReady = db.query(SCHEMA_SQL).then(() => undefined)
+  }
+  await schemaReady
   return db
 }
 
-function columnNames(database: Database.Database, table: string) {
-  return (
-    database.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>
-  ).map((column) => column.name)
-}
+export async function upsertOffers(offers: CatalogOffer[]) {
+  if (offers.length === 0) return
+  const db = await getDb()
 
-function migrate(database: Database.Database) {
-  database.exec(`
-    CREATE TABLE IF NOT EXISTS offers (
-      id INTEGER PRIMARY KEY,
-      pharmacy TEXT NOT NULL,
-      product_id TEXT NOT NULL,
-      sku_id TEXT NOT NULL,
-      ean TEXT,
-      name TEXT NOT NULL,
-      brand TEXT,
-      active_ingredient TEXT,
-      ms_registry TEXT,
-      price REAL,
-      list_price REAL,
-      available INTEGER NOT NULL,
-      url TEXT NOT NULL,
-      image_url TEXT,
-      category TEXT,
-      scraped_at TEXT NOT NULL,
-      UNIQUE(pharmacy, sku_id)
-    );
+  const keys = offers.map((o) => `${o.pharmacy}:${o.skuId}`)
+  const existing = await db.query(
+    `SELECT pharmacy, sku_id, price, list_price FROM offers
+     WHERE (pharmacy, sku_id) IN (SELECT unnest($1::text[]), unnest($2::text[]))`,
+    [offers.map((o) => o.pharmacy), offers.map((o) => o.skuId)]
+  )
+  const previous = new Map(
+    existing.rows.map((row) => [
+      `${row.pharmacy}:${row.sku_id}`,
+      { price: row.price as number | null, listPrice: row.list_price as number | null },
+    ])
+  )
 
-    CREATE TABLE IF NOT EXISTS price_history (
-      id INTEGER PRIMARY KEY,
-      pharmacy TEXT NOT NULL,
-      sku_id TEXT NOT NULL,
-      price REAL,
-      list_price REAL,
-      scraped_at TEXT NOT NULL
-    );
-  `)
-
-  const columns = new Set(columnNames(database, "offers"))
-  const additions: Array<[string, string]> = [
-    ["normalized_ean", "TEXT"],
-    ["normalized_name", "TEXT"],
-    ["slug", "TEXT"],
-    ["search_text", "TEXT"],
-    ["image_urls", "TEXT"],
+  const columns = [
+    "pharmacy", "product_id", "sku_id", "ean", "normalized_ean", "name",
+    "normalized_name", "brand", "active_ingredient", "ms_registry", "slug",
+    "search_text", "price", "list_price", "available", "url", "image_url",
+    "image_urls", "category", "scraped_at",
   ]
 
-  for (const [name, type] of additions) {
-    if (!columns.has(name)) {
-      database.exec(`ALTER TABLE offers ADD COLUMN ${name} ${type}`)
-    }
-  }
-
-  database.exec(`
-    CREATE INDEX IF NOT EXISTS idx_offers_ean ON offers(ean);
-    CREATE INDEX IF NOT EXISTS idx_offers_normalized_ean ON offers(normalized_ean);
-    CREATE INDEX IF NOT EXISTS idx_offers_ms_registry ON offers(ms_registry);
-    CREATE INDEX IF NOT EXISTS idx_offers_name ON offers(name);
-    CREATE INDEX IF NOT EXISTS idx_offers_pharmacy ON offers(pharmacy);
-    CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT);
-  `)
-
-  const ftsVersion = database
-    .prepare(`SELECT value FROM schema_meta WHERE key = 'fts'`)
-    .get() as { value: string } | undefined
-
-  if (ftsVersion?.value !== "2") {
-    database.exec(`DROP TABLE IF EXISTS offers_fts`)
-    database.exec(`
-      CREATE VIRTUAL TABLE offers_fts USING fts5(
-        name,
-        brand,
-        active_ingredient,
-        ean,
-        ms_registry,
-        category,
-        slug,
-        search_text,
-        content='offers',
-        content_rowid='id'
-      );
-      INSERT INTO offers_fts (
-        rowid, name, brand, active_ingredient, ean, ms_registry, category, slug, search_text
-      )
-      SELECT id, name, brand, active_ingredient, ean, ms_registry, category, slug, search_text
-      FROM offers;
-    `)
-    database
-      .prepare(
-        `INSERT INTO schema_meta (key, value) VALUES ('fts', '2')
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value`
-      )
-      .run()
-  }
-}
-
-export function upsertOffers(offers: CatalogOffer[]) {
-  const database = getCatalogDb()
-  const select = database.prepare(
-    `SELECT id, price, list_price FROM offers WHERE pharmacy = ? AND sku_id = ?`
-  )
-  const insert = database.prepare(`
-    INSERT INTO offers (
-      pharmacy, product_id, sku_id, ean, normalized_ean, name, normalized_name,
-      brand, active_ingredient, ms_registry, slug, search_text, price, list_price,
-      available, url, image_url, image_urls, category, scraped_at
-    ) VALUES (
-      @pharmacy, @productId, @skuId, @ean, @normalizedEan, @name, @normalizedName,
-      @brand, @activeIngredient, @msRegistry, @slug, @searchText, @price, @listPrice,
-      @available, @url, @imageUrl, @imageUrls, @category, @scrapedAt
+  const values: unknown[] = []
+  const rows: string[] = []
+  offers.forEach((offer, i) => {
+    const base = i * columns.length
+    rows.push(`(${columns.map((_, j) => `$${base + j + 1}`).join(", ")})`)
+    values.push(
+      offer.pharmacy,
+      offer.productId,
+      offer.skuId,
+      offer.ean,
+      offer.normalizedEan,
+      offer.name,
+      offer.normalizedName,
+      offer.brand,
+      offer.activeIngredient,
+      offer.msRegistry,
+      offer.slug,
+      offer.searchText,
+      offer.price,
+      offer.listPrice,
+      offer.available,
+      offer.url,
+      offer.imageUrl,
+      JSON.stringify(offer.imageUrls ?? []),
+      offer.category,
+      offer.scrapedAt
     )
-  `)
-  const update = database.prepare(`
-    UPDATE offers SET
-      product_id = @productId,
-      ean = @ean,
-      normalized_ean = @normalizedEan,
-      name = @name,
-      normalized_name = @normalizedName,
-      brand = @brand,
-      active_ingredient = @activeIngredient,
-      ms_registry = @msRegistry,
-      slug = @slug,
-      search_text = @searchText,
-      price = @price,
-      list_price = @listPrice,
-      available = @available,
-      url = @url,
-      image_url = @imageUrl,
-      image_urls = @imageUrls,
-      category = @category,
-      scraped_at = @scrapedAt
-    WHERE pharmacy = @pharmacy AND sku_id = @skuId
-  `)
-  const history = database.prepare(`
-    INSERT INTO price_history (pharmacy, sku_id, price, list_price, scraped_at)
-    VALUES (@pharmacy, @skuId, @price, @listPrice, @scrapedAt)
-  `)
-  const ftsInsert = database.prepare(`
-    INSERT INTO offers_fts (
-      rowid, name, brand, active_ingredient, ean, ms_registry, category, slug, search_text
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `)
-  const ftsDelete = database.prepare(`DELETE FROM offers_fts WHERE rowid = ?`)
-
-  const persist = database.transaction((rows: CatalogOffer[]) => {
-    for (const offer of rows) {
-      const existing = select.get(offer.pharmacy, offer.skuId) as
-        | { id: number; price: number | null; list_price: number | null }
-        | undefined
-      const payload = {
-        ...offer,
-        available: offer.available ? 1 : 0,
-        imageUrls: JSON.stringify(offer.imageUrls ?? []),
-      }
-
-      const writeFts = (id: number | bigint) => {
-        ftsInsert.run(
-          id,
-          offer.name,
-          offer.brand,
-          offer.activeIngredient,
-          offer.ean,
-          offer.msRegistry,
-          offer.category,
-          offer.slug,
-          offer.searchText
-        )
-      }
-
-      if (existing) {
-        update.run(payload)
-        ftsDelete.run(existing.id)
-        writeFts(existing.id)
-        if (existing.price !== offer.price || existing.list_price !== offer.listPrice) {
-          history.run(payload)
-        }
-      } else {
-        const result = insert.run(payload)
-        writeFts(result.lastInsertRowid)
-        history.run(payload)
-      }
-    }
   })
 
-  persist(offers)
+  await db.query(
+    `
+      INSERT INTO offers (${columns.join(", ")})
+      VALUES ${rows.join(", ")}
+      ON CONFLICT (pharmacy, sku_id) DO UPDATE SET
+        product_id = EXCLUDED.product_id,
+        ean = EXCLUDED.ean,
+        normalized_ean = EXCLUDED.normalized_ean,
+        name = EXCLUDED.name,
+        normalized_name = EXCLUDED.normalized_name,
+        brand = EXCLUDED.brand,
+        active_ingredient = EXCLUDED.active_ingredient,
+        ms_registry = EXCLUDED.ms_registry,
+        slug = EXCLUDED.slug,
+        search_text = EXCLUDED.search_text,
+        price = EXCLUDED.price,
+        list_price = EXCLUDED.list_price,
+        available = EXCLUDED.available,
+        url = EXCLUDED.url,
+        image_url = EXCLUDED.image_url,
+        image_urls = EXCLUDED.image_urls,
+        category = EXCLUDED.category,
+        scraped_at = EXCLUDED.scraped_at
+    `,
+    values
+  )
+
+  const historyRows: string[] = []
+  const historyValues: unknown[] = []
+  offers.forEach((offer, i) => {
+    const prev = previous.get(keys[i])
+    const changed = !prev || prev.price !== offer.price || prev.listPrice !== offer.listPrice
+    if (!changed) return
+    const base = historyValues.length
+    historyRows.push(`($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5})`)
+    historyValues.push(offer.pharmacy, offer.skuId, offer.price, offer.listPrice, offer.scrapedAt)
+  })
+
+  if (historyRows.length > 0) {
+    await db.query(
+      `INSERT INTO price_history (pharmacy, sku_id, price, list_price, scraped_at) VALUES ${historyRows.join(", ")}`,
+      historyValues
+    )
+  }
 }
 
 export type SearchResult = CatalogOffer & { id: number }
 
-export function searchOffers(query: string, limit = 80): SearchResult[] {
-  const database = getCatalogDb()
+function toTsQuery(query: string) {
+  return query
+    .trim()
+    .split(/\s+/)
+    .map((term) => `${term.replace(/[^\p{L}\p{N}-]+/gu, "")}:*`)
+    .filter((term) => term !== ":*")
+    .join(" & ")
+}
+
+export async function searchOffers(query: string, limit = 80): Promise<SearchResult[]> {
+  const db = await getDb()
   const trimmed = query.trim()
   if (!trimmed) return []
 
-  const ftsQuery = trimmed
-    .split(/\s+/)
-    .map((term) => `${term.replace(/[^\p{L}\p{N}-]+/gu, "")}*`)
-    .filter((term) => term !== "*")
-    .join(" AND ")
-
-  try {
-    return database
-      .prepare(
-        `
-        SELECT offers.*
-        FROM offers
-        JOIN offers_fts ON offers.id = offers_fts.rowid
-        WHERE offers_fts MATCH ?
-        ORDER BY offers.price IS NULL, offers.price ASC
-        LIMIT ?
+  const tsQuery = toTsQuery(trimmed)
+  if (tsQuery) {
+    const result = await db.query(
       `
-      )
-      .all(ftsQuery, limit)
-      .map((row) => rowToOffer(row as Record<string, unknown>))
-  } catch {
-    const like = `%${trimmed}%`
-    return database
-      .prepare(
-        `
         SELECT *
         FROM offers
-        WHERE name LIKE ? OR brand LIKE ? OR active_ingredient LIKE ?
-          OR ean LIKE ? OR search_text LIKE ? OR slug LIKE ? OR category LIKE ?
+        WHERE search_vector @@ to_tsquery('portuguese', $1)
         ORDER BY price IS NULL, price ASC
-        LIMIT ?
-      `
-      )
-      .all(like, like, like, like, like, like, like, limit)
-      .map((row) => rowToOffer(row as Record<string, unknown>))
+        LIMIT $2
+      `,
+      [tsQuery, limit]
+    )
+    if (result.rows.length > 0) return result.rows.map(rowToOffer)
   }
+
+  const like = `%${trimmed}%`
+  const fallback = await db.query(
+    `
+      SELECT *
+      FROM offers
+      WHERE name ILIKE $1 OR brand ILIKE $1 OR active_ingredient ILIKE $1
+        OR ean ILIKE $1 OR search_text ILIKE $1 OR slug ILIKE $1 OR category ILIKE $1
+      ORDER BY price IS NULL, price ASC
+      LIMIT $2
+    `,
+    [like, limit]
+  )
+  return fallback.rows.map(rowToOffer)
 }
 
-export function searchCompared(query: string, limit = 80): ComparisonGroup[] {
-  const matches = searchOffers(query, limit)
+export async function searchCompared(query: string, limit = 80): Promise<ComparisonGroup[]> {
+  const matches = await searchOffers(query, limit)
   if (matches.length === 0) return []
 
-  return groupOffers(expandRelated(matches))
+  return groupOffers(await expandRelated(matches))
 }
 
 function isRealMsRegistry(value: string | null): value is string {
@@ -355,8 +292,8 @@ function groupOffers(offers: Iterable<CatalogOffer>): ComparisonGroup[] {
 }
 
 /** Loads every offer sharing an EAN or MS registry with the given ones. */
-function expandRelated(offers: SearchResult[]): SearchResult[] {
-  const database = getCatalogDb()
+async function expandRelated(offers: SearchResult[]): Promise<SearchResult[]> {
+  const db = await getDb()
   const merged = new Map<string, SearchResult>()
   for (const offer of offers) merged.set(`${offer.pharmacy}:${offer.skuId}`, offer)
 
@@ -378,32 +315,41 @@ function expandRelated(offers: SearchResult[]): SearchResult[] {
     ms.forEach((value) => seenMs.add(value))
 
     const clauses: string[] = []
-    if (eans.length) clauses.push(`normalized_ean IN (${eans.map(() => "?").join(", ")})`)
-    if (ms.length) clauses.push(`ms_registry IN (${ms.map(() => "?").join(", ")})`)
-    const rows = database
-      .prepare(`SELECT * FROM offers WHERE ${clauses.join(" OR ")}`)
-      .all(...eans, ...ms)
-      .map((row) => rowToOffer(row as Record<string, unknown>))
-    for (const offer of rows) merged.set(`${offer.pharmacy}:${offer.skuId}`, offer)
+    const params: unknown[] = []
+    if (eans.length) {
+      params.push(eans)
+      clauses.push(`normalized_ean = ANY($${params.length}::text[])`)
+    }
+    if (ms.length) {
+      params.push(ms)
+      clauses.push(`ms_registry = ANY($${params.length}::text[])`)
+    }
+    const result = await db.query(
+      `SELECT * FROM offers WHERE ${clauses.join(" OR ")}`,
+      params
+    )
+    for (const row of result.rows.map(rowToOffer)) {
+      merged.set(`${row.pharmacy}:${row.skuId}`, row)
+    }
   }
   return [...merged.values()]
 }
 
-export function countOffers() {
-  const database = getCatalogDb()
-  const row = database.prepare(`SELECT COUNT(*) as count FROM offers`).get() as {
-    count: number
-  }
-  return row.count
+export async function countOffers() {
+  const db = await getDb()
+  const result = await db.query(`SELECT COUNT(*) as count FROM offers`)
+  return Number(result.rows[0].count)
 }
 
-export function countOffersByPharmacy() {
-  const database = getCatalogDb()
-  return database
-    .prepare(
-      `SELECT pharmacy, COUNT(*) as count FROM offers GROUP BY pharmacy ORDER BY pharmacy`
-    )
-    .all() as Array<{ pharmacy: PharmacySlug; count: number }>
+export async function countOffersByPharmacy() {
+  const db = await getDb()
+  const result = await db.query(
+    `SELECT pharmacy, COUNT(*) as count FROM offers GROUP BY pharmacy ORDER BY pharmacy`
+  )
+  return result.rows.map((row) => ({
+    pharmacy: row.pharmacy as PharmacySlug,
+    count: Number(row.count),
+  }))
 }
 
 function uniqueImageUrls(offer: CatalogOffer) {
@@ -423,6 +369,9 @@ function mergeImageUrls(target: string[], offer: CatalogOffer) {
 }
 
 function parseImageUrls(raw: unknown, fallback: unknown) {
+  if (Array.isArray(raw)) {
+    return raw.filter((item): item is string => typeof item === "string")
+  }
   if (typeof raw === "string" && raw.length > 0) {
     try {
       const parsed = JSON.parse(raw) as unknown
@@ -451,8 +400,8 @@ function rowToOffer(row: Record<string, unknown>): SearchResult {
     msRegistry: (row.ms_registry as string | null) ?? null,
     slug: (row.slug as string | null) ?? null,
     searchText: String(row.search_text ?? ""),
-    price: (row.price as number | null) ?? null,
-    listPrice: (row.list_price as number | null) ?? null,
+    price: row.price == null ? null : Number(row.price),
+    listPrice: row.list_price == null ? null : Number(row.list_price),
     available: Boolean(row.available),
     url: String(row.url),
     imageUrl: (row.image_url as string | null) ?? null,
@@ -462,17 +411,14 @@ function rowToOffer(row: Record<string, unknown>): SearchResult {
   }
 }
 
-export function getProductGroup(key: string): ComparisonGroup | null {
-  const database = getCatalogDb()
-  const rows = database
-    .prepare(
-      `SELECT * FROM offers
-       WHERE normalized_ean = @key
-          OR (normalized_ean IS NULL AND normalized_name = @key)`
-    )
-    .all({ key })
-    .map((row) => rowToOffer(row as Record<string, unknown>))
+export async function getProductGroup(key: string): Promise<ComparisonGroup | null> {
+  const db = await getDb()
+  const result = await db.query(
+    `SELECT * FROM offers WHERE normalized_ean = $1 OR (normalized_ean IS NULL AND normalized_name = $1)`,
+    [key]
+  )
+  const rows = result.rows.map(rowToOffer)
 
   if (rows.length === 0) return null
-  return groupOffers(expandRelated(rows))[0] ?? null
+  return groupOffers(await expandRelated(rows))[0] ?? null
 }

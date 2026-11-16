@@ -50,7 +50,7 @@ export async function generateMetadata({
   params: Promise<{ key: string }>
 }): Promise<Metadata> {
   const { key } = await params
-  const group = getProductGroup(decodeKey(key))
+  const group = await getProductGroup(decodeKey(key))
   return { title: group?.name ?? "Produto não encontrado" }
 }
 
@@ -60,7 +60,7 @@ export default async function ProductPage({
   params: Promise<{ key: string }>
 }) {
   const { key } = await params
-  const group = getProductGroup(decodeKey(key))
+  const group = await getProductGroup(decodeKey(key))
   if (!group) notFound()
 
   const images = collectImages(group)

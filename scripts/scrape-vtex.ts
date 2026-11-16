@@ -35,6 +35,8 @@ async function main() {
       `[${result.pharmacy}] concluído: ${result.upserted} ofertas em ${result.scrapedAt}`
     )
   }
+
+  process.exit(0)
 }
 
 main().catch((error) => {
