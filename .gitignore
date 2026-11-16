@@ -31,6 +31,14 @@ pnpm-debug.log*
 # env files (can opt-in for committing if needed)
 .env*
 
+# catalog scrape
+/data
+
+# Claude Code local session state and vendored skills
+/.agents
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
