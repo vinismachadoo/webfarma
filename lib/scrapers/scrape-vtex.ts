@@ -83,6 +83,21 @@ export async function scrapeVtexStore(store: VtexStore, options: ScrapeOptions =
   return { pharmacy: store.slug, upserted, scrapedAt }
 }
 
+/** Re-fetches one product's current price/availability and saves it, for live search refreshes. */
+export async function refreshVtexProduct(
+  store: VtexStore,
+  productId: string
+): Promise<CatalogOffer[]> {
+  const client = new VtexCatalogClient(store, 0)
+  const product = await client.productById(productId)
+  if (!product) return []
+
+  const scrapedAt = new Date().toISOString()
+  const offers = mapVtexProduct(store, product, scrapedAt)
+  if (offers.length > 0) await upsertOffers(offers)
+  return offers
+}
+
 async function resolveCategoryPath(client: VtexCatalogClient, category: string) {
   if (category.includes("/")) return category
 

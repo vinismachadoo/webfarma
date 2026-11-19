@@ -19,12 +19,14 @@ export function SearchForm({
   id,
   className,
   large = false,
+  placeholder,
 }: {
   query?: string
   refine?: CatalogRefine
   id: string
   className?: string
   large?: boolean
+  placeholder?: string
 }) {
   return (
     <form action="/" className={className} method="get" role="search">
@@ -40,11 +42,16 @@ export function SearchForm({
       {refine?.pharmacies.map((pharmacy) => (
         <input key={pharmacy} name="rede" type="hidden" value={pharmacy} />
       ))}
-      <InputGroup className={cn("mx-auto max-w-2xl", large ? "h-12 bg-background shadow-sm" : "h-9")}>
+      <InputGroup className={cn("mx-auto max-w-2xl", large ? "h-10 bg-background shadow-sm [&_input]:text-sm" : "h-9")}>
         <InputGroupAddon>
           <SearchIcon />
         </InputGroupAddon>
-        <SearchInput defaultValue={query} id={id} key={query} />
+        <SearchInput
+          defaultValue={query}
+          id={id}
+          key={query}
+          placeholder={placeholder}
+        />
         <InputGroupAddon align="inline-end">
           <InputGroupButton size="sm" type="submit" variant="default">
             Buscar

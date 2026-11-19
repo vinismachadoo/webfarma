@@ -7,6 +7,7 @@ import {
   SearchIcon,
   ShieldCheckIcon,
   SlidersHorizontalIcon,
+  SparklesIcon,
 } from "lucide-react"
 import Image from "next/image"
 import { Logo } from "@/components/logo"
@@ -14,7 +15,6 @@ import { PharmacyLogo } from "@/components/pharmacy-logo"
 import { SearchForm } from "@/components/site-header"
 import { buttonVariants } from "@/components/ui/button"
 import { PHARMACIES, PHARMACY_LIST } from "@/lib/pharmacies"
-import type { PharmacySlug } from "@/lib/scrapers/types"
 import { cn } from "@/lib/utils"
 
 export const LANDING_LINKS = [
@@ -99,7 +99,7 @@ function Beams() {
   return (
     <svg
       aria-hidden
-      className="absolute inset-0 size-full"
+      className="absolute inset-0 hidden size-full sm:block"
       preserveAspectRatio="none"
       viewBox="0 0 1000 600"
     >
@@ -142,15 +142,15 @@ function SectionHead({
   children?: React.ReactNode
 }) {
   return (
-    <div className="mx-auto mb-10 max-w-2xl space-y-3 text-center">
+    <div className="mx-auto mb-10 max-w-2xl space-y-3 px-2 text-center">
       <p className="font-mono text-xs tracking-widest text-primary uppercase">
         {eyebrow}
       </p>
-      <h2 className="text-2xl font-semibold tracking-tight text-balance sm:text-3xl">
+      <h2 className="text-2xl leading-tight font-semibold tracking-tight sm:text-3xl">
         {title}
       </h2>
       {children ? (
-        <p className="text-pretty text-muted-foreground">{children}</p>
+        <p className="leading-relaxed text-muted-foreground">{children}</p>
       ) : null}
     </div>
   )
@@ -177,15 +177,9 @@ const FAQ = [
   },
 ]
 
-export function Landing({
-  total,
-  byPharmacy,
-}: {
-  total: number
-  byPharmacy: Array<{ pharmacy: PharmacySlug; count: number }>
-}) {
+export function Landing({ numbers }: { numbers: React.ReactNode }) {
   return (
-    <div className="overflow-x-clip">
+    <div className="overflow-x-clip text-balance">
       {/* Hero */}
       <section
         className="relative mx-auto w-full max-w-[83rem] border-x bg-[radial-gradient(circle,var(--border)_1px,transparent_1px)] [background-size:16px_16px]"
@@ -200,7 +194,7 @@ export function Landing({
           className="absolute -top-[3px] -right-[3.5px] size-1.5 rounded-full border bg-background"
         />
 
-        <div className="relative min-h-[34rem] pb-16 sm:min-h-[38rem]">
+        <div className="relative min-h-0 pb-16 sm:min-h-[38rem]">
           <ul className="sr-only">
             {SOURCES.map((source) => (
               <li key={source.slug}>{PHARMACIES[source.slug].name}</li>
@@ -210,7 +204,7 @@ export function Landing({
           {SOURCES.map((source) => (
             <span
               className={cn(
-                "absolute flex size-11 -translate-x-1/2 items-center justify-center overflow-hidden rounded-xl bg-card shadow-sm ring-1 ring-foreground/10 sm:size-14 sm:rounded-2xl",
+                "absolute hidden size-11 -translate-x-1/2 items-center justify-center overflow-hidden rounded-xl bg-card shadow-sm ring-1 ring-foreground/10 sm:flex sm:size-14 sm:rounded-2xl",
                 "animate-in duration-700 fill-mode-both zoom-in-90 fade-in",
                 source.pos
               )}
@@ -235,10 +229,20 @@ export function Landing({
             </span>
           ))}
 
-          <div className="relative mx-auto flex max-w-4xl flex-col items-center px-4 pt-24 text-center sm:pt-28">
+          <div className="relative mx-auto flex max-w-4xl flex-col items-center px-6 pt-16 text-center sm:pt-24">
+            <a
+              className={cn(
+                "mb-6 inline-flex items-center gap-1.5 rounded-full bg-card px-3 py-1 text-xs font-medium shadow-sm ring-1 ring-foreground/10 transition-colors hover:bg-muted standalone:hidden",
+                rise
+              )}
+              href="/guia-de-instalacao"
+            >
+              <SparklesIcon className="size-3.5 text-primary" />
+              Veja como instalar o app
+            </a>
             <h1
               className={cn(
-                "text-[clamp(2.6rem,8.4vw,5.5rem)] leading-[0.98] font-bold tracking-[-0.055em] text-balance delay-350",
+                "text-[clamp(2rem,6vw,3.75rem)] leading-[0.98] font-bold tracking-[-0.055em] text-balance delay-350",
                 rise
               )}
             >
@@ -251,7 +255,7 @@ export function Landing({
             </h1>
             <p
               className={cn(
-                "mt-6 max-w-xl text-lg text-pretty text-muted-foreground delay-750 sm:text-xl",
+                "mt-4 max-w-xl text-base leading-relaxed text-muted-foreground delay-750 sm:text-lg",
                 rise
               )}
             >
@@ -259,40 +263,14 @@ export function Landing({
               mesmo produto em todas as farmácias, com o menor preço.
             </p>
 
-            <div className={cn("mt-8 w-full max-w-xl delay-900", rise)}>
-              <SearchForm id="landing-search" large />
+            <div className={cn("mt-6 w-full max-w-xl delay-900", rise)}>
+              <SearchForm id="landing-search" large placeholder="Novalgina" />
             </div>
           </div>
         </div>
       </section>
 
-      {/* Numbers */}
-      <section
-        aria-label="Catálogo em números"
-        className="border-y bg-card/50 px-4 py-8 sm:px-6"
-      >
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-center gap-x-10 gap-y-6 text-center">
-          <div>
-            <p className="text-3xl font-semibold tabular-nums">
-              {total.toLocaleString("pt-BR")}
-            </p>
-            <p className="text-sm text-muted-foreground">ofertas no catálogo</p>
-          </div>
-          {byPharmacy.map((row) => (
-            <div className="flex items-center gap-3" key={row.pharmacy}>
-              <PharmacyLogo slug={row.pharmacy} />
-              <div className="text-left">
-                <p className="text-lg leading-tight font-semibold tabular-nums">
-                  {row.count.toLocaleString("pt-BR")}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {PHARMACIES[row.pharmacy].shortName}
-                </p>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
+      {numbers}
 
       {/* How it works */}
       <section className="scroll-mt-20 px-4 py-20 sm:px-6" id="como-funciona">
@@ -329,8 +307,8 @@ export function Landing({
                   0{index + 1}
                 </span>
               </span>
-              <h3 className="font-medium">{title}</h3>
-              <p className="mt-1 text-sm text-muted-foreground">{body}</p>
+              <h3 className="leading-snug font-medium">{title}</h3>
+              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{body}</p>
             </li>
           ))}
         </ol>
@@ -376,8 +354,8 @@ export function Landing({
                 </div>
               ))}
             </div>
-            <h3 className="font-medium">Preço em cada farmácia</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <h3 className="leading-snug font-medium">Preço em cada farmácia</h3>
+            <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
               Todas as ofertas do mesmo produto lado a lado, com desconto e data
               da última atualização.
             </p>
@@ -396,8 +374,8 @@ export function Landing({
                 />
               ))}
             </div>
-            <h3 className="font-medium">Filtro por faixa de preço</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <h3 className="leading-snug font-medium">Filtro por faixa de preço</h3>
+            <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
               Um histograma mostra onde os preços se concentram para você
               ajustar o orçamento.
             </p>
@@ -407,8 +385,8 @@ export function Landing({
             <span className="mb-5 flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
               <SlidersHorizontalIcon className="size-5" />
             </span>
-            <h3 className="font-medium">Filtre e ordene</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <h3 className="leading-snug font-medium">Filtre e ordene</h3>
+            <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
               Por farmácia, menor ou maior preço, nome ou número de redes.
             </p>
           </article>
@@ -417,8 +395,8 @@ export function Landing({
             <span className="mb-5 flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
               <ImageOffIcon className="size-5" />
             </span>
-            <h3 className="font-medium">Falta de estoque sinalizada</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <h3 className="leading-snug font-medium">Falta de estoque sinalizada</h3>
+            <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
               Indisponíveis vão para o fim da lista, mas o link da loja segue
               ativo.
             </p>
@@ -428,8 +406,8 @@ export function Landing({
             <span className="mb-5 flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
               <PackageSearchIcon className="size-5" />
             </span>
-            <h3 className="font-medium">Mesmo produto, uma só página</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
+            <h3 className="leading-snug font-medium">Mesmo produto, uma só página</h3>
+            <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
               Unimos ofertas pelo EAN e pelo registro no Ministério da Saúde.
             </p>
           </article>
@@ -463,12 +441,12 @@ export function Landing({
               body: "Você vê quando o preço foi atualizado pela última vez.",
             },
           ].map(({ icon: Icon, title, body }) => (
-            <div className="text-center md:text-left" key={title}>
+            <div className="px-2 text-center md:px-0 md:text-left" key={title}>
               <span className="mb-3 inline-flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary">
                 <Icon className="size-4" />
               </span>
-              <h3 className="font-medium">{title}</h3>
-              <p className="mt-1 text-sm text-muted-foreground">{body}</p>
+              <h3 className="leading-snug font-medium">{title}</h3>
+              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{body}</p>
             </div>
           ))}
         </div>
@@ -492,16 +470,16 @@ export function Landing({
                   +
                 </span>
               </summary>
-              <p className="mt-2 text-sm text-muted-foreground">{item.a}</p>
+              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{item.a}</p>
             </details>
           ))}
         </div>
       </section>
 
       {/* Closing */}
-      <section className="px-4 pb-20 text-center sm:px-6">
+      <section className="px-6 pb-20 text-center">
         <Logo className="mx-auto mb-5 size-10 rounded-md" />
-        <h2 className="text-2xl font-semibold tracking-tight text-balance sm:text-3xl">
+        <h2 className="text-2xl leading-tight font-semibold tracking-tight sm:text-3xl">
           Sua primeira comparação está a uma busca de distância.
         </h2>
         <div className="mt-6 flex justify-center">
@@ -512,7 +490,7 @@ export function Landing({
         </div>
       </section>
 
-      <footer className="border-t px-4 py-8 text-center text-xs text-muted-foreground sm:px-6">
+      <footer className="border-t px-6 py-8 text-center text-xs leading-relaxed text-muted-foreground">
         <p>
           Farmadiff compara preços publicados por Pague Menos, Venancio,
           Pacheco, São Paulo, Indiana e Drogasmil. Os preços podem mudar na
