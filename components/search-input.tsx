@@ -11,9 +11,11 @@ import {
 export function SearchInput({
   id,
   defaultValue,
+  placeholder = "Ex.: novalgina, fralda Pampers, dipirona…",
 }: {
   id: string
   defaultValue: string
+  placeholder?: string
 }) {
   const [value, setValue] = useState(defaultValue)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -26,7 +28,7 @@ export function SearchInput({
         id={id}
         name="q"
         onChange={(event) => setValue(event.target.value)}
-        placeholder="Ex.: novalgina, fralda Pampers, dipirona…"
+        placeholder={placeholder}
         ref={inputRef}
         type="search"
         value={value}

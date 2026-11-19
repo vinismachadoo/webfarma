@@ -215,6 +215,17 @@ export class VtexCatalogClient {
     return this.fetchJson<VtexCategory[]>(url)
   }
 
+  /** Re-fetches a single product (all its SKUs) by VTEX productId, for live price refreshes. */
+  async productById(productId: string) {
+    const url = new URL(
+      "/api/catalog_system/pub/products/search",
+      this.store.baseUrl
+    )
+    url.searchParams.set("fq", `productId:${productId}`)
+    const products = await this.fetchJson<VtexProduct[]>(url)
+    return products[0] ?? null
+  }
+
   async *paginateQuery(query: string) {
     yield* this.paginate((page) => this.searchQuery(query, page))
   }

@@ -12,7 +12,7 @@ export function AppShell({
 }) {
   return (
     <SidebarProvider
-      className="flex flex-col [--header-height:calc(var(--spacing)*18)]"
+      className="flex flex-col [--header-height:--spacing(14)]"
     >
       {header}
       <div className="flex flex-1">

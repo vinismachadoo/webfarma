@@ -1,3 +1,5 @@
+import { cache, Suspense } from "react"
+import type { Metadata } from "next"
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -6,9 +8,12 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb"
-import type { Metadata } from "next"
 import { LANDING_LINKS, Landing } from "@/components/landing"
-import { CatalogProduct } from "@/components/catalog-product"
+import {
+  LandingNumbers,
+  LandingNumbersSkeleton,
+} from "@/components/landing-numbers"
+import { LiveCatalog } from "@/components/live-catalog"
 import { MobileFilters } from "@/components/mobile-filters"
 import { AppShell } from "@/components/app-shell"
 import { SidebarContent, SidebarGroup } from "@/components/ui/sidebar"
@@ -26,6 +31,8 @@ import {
   EmptyHeader,
   EmptyTitle,
 } from "@/components/ui/empty"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Spinner } from "@/components/ui/spinner"
 import {
   catalogSearchHref,
   hasActiveFilters,
@@ -33,9 +40,9 @@ import {
   priceBounds,
   priceHistogram,
   refineGroups,
-  SORT_LABELS,
+  type CatalogRefine,
 } from "@/lib/catalog/refine"
-import { countOffers, countOffersByPharmacy, searchCompared } from "@/lib/db/catalog"
+import { searchCompared } from "@/lib/db/catalog"
 import { cn } from "@/lib/utils"
 
 const SUGGESTED_SEARCHES = [
@@ -58,6 +65,9 @@ type SearchParams = {
 function firstParam(value: string | string[] | undefined) {
   return (Array.isArray(value) ? value[0] : value)?.trim() ?? ""
 }
+
+// Shared by the sidebar and the results so a search hits the database once per request.
+const getMatches = cache((query: string) => searchCompared(query))
 
 export async function generateMetadata({
   searchParams,
@@ -84,28 +94,24 @@ function SuggestedSearches() {
   )
 }
 
-export default async function Page({
-  searchParams,
+function FiltersBody({
+  query,
+  refine,
+  matches,
 }: {
-  searchParams: Promise<SearchParams>
+  query: string
+  refine: CatalogRefine
+  matches: Awaited<ReturnType<typeof getMatches>>
 }) {
-  const params = await searchParams
-  const query = firstParam(params.q)
-  const refine = parseCatalogRefine(params)
-  const total = await countOffers()
-  const byPharmacy = await countOffersByPharmacy()
-  const matches = query ? await searchCompared(query) : []
   const bounds = priceBounds(matches)
-  const groups = refineGroups(matches, refine)
   const bins = priceHistogram(
     refineGroups(matches, { ...refine, minPrice: null, maxPrice: null }),
     bounds
   )
-  const filtered = hasActiveFilters(refine)
 
-  const filtersBody = (
+  return (
     <div className="flex flex-col gap-4">
-      {filtered ? (
+      {hasActiveFilters(refine) ? (
         <div className="flex justify-end">
           <ClearFiltersLink query={query} view={refine.view} />
         </div>
@@ -119,14 +125,165 @@ export default async function Page({
       />
     </div>
   )
+}
 
-  const filtersSidebar = (
-    <SidebarContent>
-      <SidebarGroup className="p-4">{filtersBody}</SidebarGroup>
-    </SidebarContent>
+async function SearchSidebar({
+  query,
+  refine,
+}: {
+  query: string
+  refine: CatalogRefine
+}) {
+  const matches = await getMatches(query)
+  if (matches.length === 0) {
+    return <p className="text-sm text-muted-foreground">Sem filtros para esta busca.</p>
+  }
+  return <FiltersBody matches={matches} query={query} refine={refine} />
+}
+
+function SidebarSkeleton() {
+  return (
+    <div aria-hidden className="flex flex-col gap-5">
+      {[4, 6, 3].map((rows) => (
+        <div className="flex flex-col gap-2" key={rows}>
+          <Skeleton className="h-4 w-20" />
+          {Array.from({ length: rows }, (_, i) => (
+            <Skeleton className="h-5 w-full" key={i} />
+          ))}
+        </div>
+      ))}
+    </div>
   )
+}
 
-  const hasResults = Boolean(query) && matches.length > 0
+function SearchingState() {
+  return (
+    <div aria-busy="true" className="space-y-4">
+      <div
+        className="flex items-center gap-2 text-sm font-medium text-muted-foreground"
+        role="status"
+      >
+        <Spinner aria-label="Carregando" className="size-4" />
+        Buscando resultados…
+      </div>
+      <ul aria-hidden className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+        {Array.from({ length: 12 }, (_, i) => (
+          <li className="rounded-2xl bg-card p-2.5 ring-1 ring-foreground/10" key={i}>
+            <Skeleton className="aspect-square w-full rounded-xl" />
+            <Skeleton className="mt-3 h-4 w-4/5" />
+            <Skeleton className="mt-2 h-3 w-1/2" />
+            <Skeleton className="mt-4 h-5 w-1/3" />
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
+async function SearchResults({
+  query,
+  refine,
+}: {
+  query: string
+  refine: CatalogRefine
+}) {
+  const matches = await getMatches(query)
+
+  if (matches.length === 0) {
+    return (
+      <Empty className="border border-dashed">
+        <EmptyHeader>
+          <EmptyTitle>Nenhum resultado para “{query}”</EmptyTitle>
+          <EmptyDescription>
+            Tente outro nome, a marca ou o EAN. O catálogo só mostra o que já
+            foi salvo no banco.
+          </EmptyDescription>
+        </EmptyHeader>
+        <EmptyContent>
+          <SuggestedSearches />
+        </EmptyContent>
+      </Empty>
+    )
+  }
+
+  const groups = refineGroups(matches, refine)
+
+  return (
+    <>
+      <div className="flex items-center justify-between gap-3">
+        <Breadcrumb className="min-w-0">
+          <BreadcrumbList>
+            <BreadcrumbItem>
+              <BreadcrumbLink href="/">Catálogo</BreadcrumbLink>
+            </BreadcrumbItem>
+            <BreadcrumbSeparator />
+            <BreadcrumbItem className="min-w-0">
+              <BreadcrumbPage className="line-clamp-1">
+                Resultados para “{query}”
+              </BreadcrumbPage>
+            </BreadcrumbItem>
+          </BreadcrumbList>
+        </Breadcrumb>
+        <h1 className="sr-only">
+          {groups.length}{" "}
+          {groups.length === 1 ? "produto encontrado" : "produtos encontrados"}
+        </h1>
+        <div className="flex shrink-0 items-center gap-2">
+          <MobileFilters>
+            <FiltersBody matches={matches} query={query} refine={refine} />
+          </MobileFilters>
+          <ViewToggle query={query} refine={refine} />
+        </div>
+      </div>
+
+      {groups.length === 0 ? (
+        <Empty className="border border-dashed">
+          <EmptyHeader>
+            <EmptyTitle>Nenhum produto com esses filtros</EmptyTitle>
+            <EmptyDescription>
+              Ajuste a rede ou a faixa de preço para ver de novo os{" "}
+              {matches.length} resultados de “{query}”.
+            </EmptyDescription>
+          </EmptyHeader>
+          <EmptyContent>
+            <ClearFiltersLink query={query} view={refine.view} />
+          </EmptyContent>
+        </Empty>
+      ) : (
+        <LiveCatalog
+          className={cn(
+            refine.view === "grade"
+              ? "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6"
+              : refine.view === "lista"
+                ? "space-y-3"
+                : "space-y-3 md:grid md:grid-cols-3 md:gap-3 md:space-y-0 lg:grid-cols-4 xl:grid-cols-6"
+          )}
+          initialGroups={groups}
+          view={refine.view}
+        />
+      )}
+    </>
+  )
+}
+
+export default async function Page({
+  searchParams,
+}: {
+  searchParams: Promise<SearchParams>
+}) {
+  const params = await searchParams
+  const query = firstParam(params.q)
+  const refine = parseCatalogRefine(params)
+
+  const sidebar = query ? (
+    <SidebarContent>
+      <SidebarGroup className="p-4">
+        <Suspense fallback={<SidebarSkeleton />}>
+          <SearchSidebar query={query} refine={refine} />
+        </Suspense>
+      </SidebarGroup>
+    </SidebarContent>
+  ) : undefined
 
   return (
     <AppShell
@@ -137,95 +294,29 @@ export default async function Page({
           refine={refine}
         />
       }
-      sidebar={hasResults ? filtersSidebar : undefined}
+      sidebar={sidebar}
     >
       <a
         className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:ring-3 focus:ring-ring/50"
-        href="#catalogo"
+        href={query ? "#catalogo" : "#topo"}
       >
-        Ir para o catálogo
+        {query ? "Ir para o catálogo" : "Ir para o início"}
       </a>
       {!query ? (
-        <Landing byPharmacy={byPharmacy} total={total} />
-      ) : matches.length === 0 ? (
-        <div
-          className="mx-auto w-full max-w-5xl scroll-mt-6 px-4 py-10 sm:px-6"
-          id="catalogo"
-        >
-          <MobileSearch query={query} refine={refine} />
-          <Empty className="mt-4 border border-dashed md:mt-0">
-            <EmptyHeader>
-              <EmptyTitle>Nenhum resultado para “{query}”</EmptyTitle>
-              <EmptyDescription>
-                Tente outro nome, a marca ou o EAN. O catálogo só mostra o que
-                já foi salvo no banco.
-              </EmptyDescription>
-            </EmptyHeader>
-            <EmptyContent>
-              <SuggestedSearches />
-            </EmptyContent>
-          </Empty>
-        </div>
+        <Landing
+          numbers={
+            <Suspense fallback={<LandingNumbersSkeleton />}>
+              <LandingNumbers />
+            </Suspense>
+          }
+        />
       ) : (
         <div className="w-full px-4 py-6 sm:px-6">
           <div className="min-w-0 scroll-mt-20 space-y-4" id="catalogo">
             <MobileSearch query={query} refine={refine} />
-            <div className="flex items-center justify-between gap-3">
-              <Breadcrumb className="min-w-0">
-                <BreadcrumbList>
-                  <BreadcrumbItem>
-                    <BreadcrumbLink href="/">Catálogo</BreadcrumbLink>
-                  </BreadcrumbItem>
-                  <BreadcrumbSeparator />
-                  <BreadcrumbItem className="min-w-0">
-                    <BreadcrumbPage className="line-clamp-1">
-                      Resultados para “{query}”
-                    </BreadcrumbPage>
-                  </BreadcrumbItem>
-                </BreadcrumbList>
-              </Breadcrumb>
-              <h1 className="sr-only">
-                {groups.length}{" "}
-                {groups.length === 1
-                  ? "produto encontrado"
-                  : "produtos encontrados"}
-              </h1>
-              <div className="flex shrink-0 items-center gap-2">
-                <MobileFilters>{filtersBody}</MobileFilters>
-                <ViewToggle query={query} refine={refine} />
-              </div>
-            </div>
-
-            {groups.length === 0 ? (
-              <Empty className="border border-dashed">
-                <EmptyHeader>
-                  <EmptyTitle>Nenhum produto com esses filtros</EmptyTitle>
-                  <EmptyDescription>
-                    Ajuste a rede ou a faixa de preço para ver de novo os{" "}
-                    {matches.length} resultados de “{query}”.
-                  </EmptyDescription>
-                </EmptyHeader>
-                <EmptyContent>
-                  <ClearFiltersLink query={query} view={refine.view} />
-                </EmptyContent>
-              </Empty>
-            ) : (
-              <ul
-                className={cn(
-                  refine.view === "grade"
-                    ? "grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6"
-                    : refine.view === "lista"
-                      ? "space-y-3"
-                      : "space-y-3 md:grid md:grid-cols-3 md:gap-3 md:space-y-0 lg:grid-cols-4 xl:grid-cols-6"
-                )}
-              >
-                {groups.map((group) => (
-                  <li key={group.key}>
-                    <CatalogProduct group={group} layout={refine.view} />
-                  </li>
-                ))}
-              </ul>
-            )}
+            <Suspense fallback={<SearchingState />} key={catalogSearchHref(query, refine)}>
+              <SearchResults query={query} refine={refine} />
+            </Suspense>
           </div>
         </div>
       )}
