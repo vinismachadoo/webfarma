@@ -24,7 +24,7 @@ import {
 import { catalogSearchHref } from "@/lib/catalog/refine"
 import { getProductGroup } from "@/lib/db/catalog"
 import { PHARMACIES } from "@/lib/pharmacies"
-import { cn } from "@/lib/utils"
+import { cn } from "cn"
 
 function decodeKey(value: string) {
   try {
@@ -74,6 +74,9 @@ export default async function ProductPage({
       offer.price === group.cheapestPrice &&
       (offer.available || !inStock)
   )
+  const otherOffers = group.offers.filter(
+    (offer) => !bestOffers.includes(offer)
+  )
   const bestDiscount = best ? discountPercent(best) : null
   const pricedOffers = group.offers.filter((offer) => offer.price != null)
   const highest = pricedOffers.reduce<number | null>(
@@ -86,18 +89,36 @@ export default async function ProductPage({
       : null
 
   const categories = [
-    ...new Set(group.offers.map((offer) => offer.category).filter(Boolean)),
-  ] as string[]
+    ...new Set(
+      group.offers.flatMap((offer) =>
+        (offer.category ?? "")
+          .split("/")
+          .map((word) => word.trim())
+          .filter(Boolean)
+      )
+    ),
+  ]
   const msRegistry = group.offers.find((offer) => offer.msRegistry)?.msRegistry
   const brand =
     group.brand ?? group.offers.find((offer) => offer.brand)?.brand ?? null
 
-  const details: Array<[string, string | null]> = [
+  const details: Array<[string, React.ReactNode]> = [
     ["Marca", brand],
     ["Princípio ativo", group.activeIngredient],
     ["EAN", group.ean],
     ["Registro MS", msRegistry ?? null],
-    ["Categorias", categories.length ? categories.join(" · ") : null],
+    [
+      "Categorias",
+      categories.length ? (
+        <span className="flex flex-wrap gap-1.5">
+          {categories.map((category) => (
+            <Badge key={category} variant="secondary">
+              {category}
+            </Badge>
+          ))}
+        </span>
+      ) : null,
+    ],
   ]
 
   return (
@@ -121,12 +142,14 @@ export default async function ProductPage({
               </>
             ) : null}
             <BreadcrumbItem>
-              <BreadcrumbPage className="line-clamp-1">{group.name}</BreadcrumbPage>
+              <BreadcrumbPage className="line-clamp-1">
+                {group.name}
+              </BreadcrumbPage>
             </BreadcrumbItem>
           </BreadcrumbList>
         </Breadcrumb>
 
-        <div className="grid gap-8 lg:grid-cols-[minmax(0,30rem)_minmax(0,1fr)]">
+        <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,30rem)_minmax(0,1fr)]">
           <ProductGallery
             alt={group.name}
             images={images}
@@ -136,9 +159,16 @@ export default async function ProductPage({
           <div className="space-y-6">
             <div className="space-y-3">
               <div className="flex flex-wrap items-center gap-1.5">
-                {brand ? <Badge variant="secondary">{brand}</Badge> : null}
+                {brand ? (
+                  <Badge
+                    className="h-4.5 px-1.5 text-[0.65rem] sm:h-5 sm:px-2 sm:text-xs"
+                    variant="secondary"
+                  >
+                    {brand}
+                  </Badge>
+                ) : null}
               </div>
-              <h1 className="text-2xl font-semibold tracking-tight text-pretty sm:text-3xl">
+              <h1 className="text-xl font-semibold tracking-tight text-pretty sm:text-3xl">
                 {group.name}
               </h1>
               {group.activeIngredient ? (
@@ -155,17 +185,19 @@ export default async function ProductPage({
               <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                 <p
                   className={cn(
-                    "text-3xl font-semibold tracking-tight tabular-nums",
+                    "text-2xl font-semibold tracking-tight tabular-nums sm:text-3xl",
                     !inStock && "text-muted-foreground"
                   )}
                 >
                   {formatPrice(group.cheapestPrice)}
                 </p>
-                {!inStock ? <Badge variant="outline">Indisponível</Badge> : null}
+                {!inStock ? (
+                  <Badge variant="outline">Indisponível</Badge>
+                ) : null}
                 {best?.listPrice &&
                 best.price != null &&
                 best.listPrice > best.price ? (
-                  <p className="text-sm text-muted-foreground line-through tabular-nums">
+                  <p className="text-sm text-muted-foreground tabular-nums line-through">
                     {formatPrice(best.listPrice)}
                   </p>
                 ) : null}
@@ -176,24 +208,34 @@ export default async function ProductPage({
                 ) : null}
               </div>
               {best ? (
-                <p className="text-sm text-muted-foreground">
-                  {bestOffers.length > 1 ? "nas farmácias " : "na "}
-                  <span translate="no">
-                    {bestOffers
-                      .map((offer) => PHARMACIES[offer.pharmacy].name)
-                      .join(" e ")}
+                <div className="flex items-center gap-2 pt-1">
+                  <span className="flex shrink-0 -space-x-2">
+                    {bestOffers.map((offer) => (
+                      <PharmacyLogo
+                        key={`${offer.pharmacy}-${offer.skuId}`}
+                        size="md"
+                        slug={offer.pharmacy}
+                      />
+                    ))}
                   </span>
-                  {savings != null && savings > 0
-                    ? ` · economize ${formatPrice(savings)} em relação ao maior preço`
-                    : null}
-                </p>
+                  <p className="text-sm text-muted-foreground">
+                    {bestOffers.length > 1 ? "nas farmácias " : "na "}
+                    <span translate="no">
+                      {bestOffers
+                        .map((offer) => PHARMACIES[offer.pharmacy].name)
+                        .join(" e ")}
+                    </span>
+                    {savings != null && savings > 0
+                      ? ` · economize ${formatPrice(savings)} em relação ao maior preço`
+                      : null}
+                  </p>
+                </div>
               ) : null}
               {bestOffers.length > 0 ? (
                 <div className="mt-3 flex flex-wrap gap-2">
                   {bestOffers.map((offer) => (
                     <a
                       className={buttonVariants({
-                        size: "lg",
                         variant: inStock ? "default" : "outline",
                       })}
                       href={offer.url}
@@ -210,98 +252,111 @@ export default async function ProductPage({
               ) : null}
             </div>
 
-            <section aria-labelledby="ofertas" className="space-y-3">
-              <h2 className="text-lg font-semibold tracking-tight" id="ofertas">
-                Preço em cada farmácia
-              </h2>
-              <ul className="space-y-2">
-                {group.offers.map((offer) => {
-                  const isBest =
-                    offer.price != null &&
-                    offer.price === group.cheapestPrice &&
-                    (offer.available || !inStock)
-                  const extra =
-                    offer.price != null &&
-                    group.cheapestPrice != null &&
-                    offer.price > group.cheapestPrice
-                      ? offer.price - group.cheapestPrice
-                      : null
-                  const discount = discountPercent(offer)
-                  const pharmacy = PHARMACIES[offer.pharmacy]
+            {otherOffers.length > 0 ? (
+              <section aria-labelledby="ofertas" className="space-y-3">
+                <h2 className="font-semibold tracking-tight" id="ofertas">
+                  Preço em outras farmácias
+                </h2>
+                <ul className="space-y-2">
+                  {otherOffers.map((offer) => {
+                    const isBest =
+                      offer.price != null &&
+                      offer.price === group.cheapestPrice &&
+                      (offer.available || !inStock)
+                    const extra =
+                      offer.price != null &&
+                      group.cheapestPrice != null &&
+                      offer.price > group.cheapestPrice
+                        ? offer.price - group.cheapestPrice
+                        : null
+                    const discount = discountPercent(offer)
+                    const pharmacy = PHARMACIES[offer.pharmacy]
 
-                  return (
-                    <li
-                      className={cn(
-                        "flex flex-wrap items-center gap-3 rounded-xl p-3 ring-1 ring-foreground/10",
-                        isBest ? "bg-muted" : "bg-card"
-                      )}
-                      key={`${offer.pharmacy}-${offer.skuId}`}
-                    >
-                      <PharmacyLogo size="md" slug={offer.pharmacy} />
-                      <div className="min-w-0 flex-1">
-                        <p className="flex flex-wrap items-center gap-1.5 text-sm font-medium">
-                          <span translate="no">{pharmacy.name}</span>
-                          {isBest ? (
-                            <Badge className="border-transparent bg-primary/15 text-primary">
-                              Menor preço
-                            </Badge>
-                          ) : null}
-                          {!offer.available || offer.price == null ? (
-                            <Badge variant="outline">Indisponível</Badge>
-                          ) : null}
-                        </p>
-                        <p className="text-xs text-muted-foreground">
-                          {extra != null ? `${formatPrice(extra)} a mais · ` : ""}
-                          atualizado em {formatDate(offer.scrapedAt)}
-                        </p>
-                      </div>
-                      <div className="text-right">
-                        <p
-                          className={cn(
-                            "text-lg font-semibold tabular-nums",
-                            isBest && "text-primary"
-                          )}
-                        >
-                          {formatPrice(offer.price)}
-                        </p>
-                        {offer.listPrice &&
-                        offer.price &&
-                        offer.listPrice > offer.price ? (
-                          <p className="text-xs text-muted-foreground tabular-nums">
-                            <span className="line-through">
-                              {formatPrice(offer.listPrice)}
-                            </span>
-                            {discount ? ` · -${discount}%` : null}
-                          </p>
-                        ) : null}
-                      </div>
-                      <a
-                        className={buttonVariants({
-                          variant:
-                            isBest && offer.available ? "default" : "outline",
-                        })}
-                        href={offer.url}
-                        rel="noreferrer"
-                        target="_blank"
+                    return (
+                      <li
+                        className={cn(
+                          "grid grid-cols-[auto_1fr] items-start gap-x-3 gap-y-2 rounded-xl p-3 ring-1 ring-foreground/10 lg:grid-cols-[auto_1fr_auto] lg:items-center",
+                          isBest ? "bg-muted" : "bg-card"
+                        )}
+                        key={`${offer.pharmacy}-${offer.skuId}`}
                       >
-                        {offer.price == null || !offer.available ? "Ver na loja" : "Comprar"}
-                        <ExternalLinkIcon data-icon="inline-end" />
-                      </a>
-                    </li>
-                  )
-                })}
-              </ul>
-            </section>
+                        <PharmacyLogo size="md" slug={offer.pharmacy} />
+                        <div className="min-w-0 space-y-1">
+                          <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm font-medium">
+                            <span className="whitespace-nowrap" translate="no">
+                              {pharmacy.name}
+                            </span>
+                            {isBest ? (
+                              <Badge className="border-transparent bg-primary/15 text-primary">
+                                Menor preço
+                              </Badge>
+                            ) : null}
+                            {!offer.available || offer.price == null ? (
+                              <Badge variant="outline">Indisponível</Badge>
+                            ) : null}
+                          </p>
+                          <p className="flex flex-wrap items-baseline gap-x-2">
+                            <span
+                              className={cn(
+                                "text-lg font-semibold tabular-nums",
+                                isBest && "text-primary"
+                              )}
+                            >
+                              {formatPrice(offer.price)}
+                            </span>
+                            {offer.listPrice &&
+                            offer.price &&
+                            offer.listPrice > offer.price ? (
+                              <span className="text-xs text-muted-foreground tabular-nums">
+                                <span className="line-through">
+                                  {formatPrice(offer.listPrice)}
+                                </span>
+                                {discount ? ` · -${discount}%` : null}
+                              </span>
+                            ) : null}
+                          </p>
+                          <p className="text-xs text-muted-foreground">
+                            {extra != null
+                              ? `${formatPrice(extra)} a mais · `
+                              : ""}
+                            atualizado em {formatDate(offer.scrapedAt)}
+                          </p>
+                        </div>
+                        <a
+                          className={cn(
+                            buttonVariants({
+                              variant:
+                                isBest && offer.available
+                                  ? "default"
+                                  : "outline",
+                            }),
+                            "col-span-2 flex w-fit justify-self-end lg:col-span-1"
+                          )}
+                          href={offer.url}
+                          rel="noreferrer"
+                          target="_blank"
+                        >
+                          {offer.price == null || !offer.available
+                            ? "Ver na loja"
+                            : "Comprar"}
+                          <ExternalLinkIcon data-icon="inline-end" />
+                        </a>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </section>
+            ) : null}
           </div>
         </div>
 
         <section aria-labelledby="detalhes" className="space-y-3">
-          <h2 className="text-lg font-semibold tracking-tight" id="detalhes">
+          <h2 className="font-semibold tracking-tight" id="detalhes">
             Detalhes do produto
           </h2>
           <dl className="divide-y rounded-2xl bg-card ring-1 ring-foreground/10">
             {details
-              .filter((row): row is [string, string] => Boolean(row[1]))
+              .filter(([, value]) => Boolean(value))
               .map(([label, value]) => (
                 <div
                   className="grid gap-1 px-4 py-3 text-sm sm:grid-cols-[12rem_1fr]"

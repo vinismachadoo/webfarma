@@ -13,7 +13,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import type { ViewMode } from "@/lib/catalog/refine"
 import { PHARMACIES } from "@/lib/pharmacies"
 import type { ComparisonGroup } from "@/lib/scrapers/types"
-import { cn } from "@/lib/utils"
+import { cn } from "cn"
 
 export function CatalogProduct({
   group,

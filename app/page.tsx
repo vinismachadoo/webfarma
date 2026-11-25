@@ -43,14 +43,14 @@ import {
   type CatalogRefine,
 } from "@/lib/catalog/refine"
 import { searchCompared } from "@/lib/db/catalog"
-import { cn } from "@/lib/utils"
+import { cn } from "cn"
 
 const SUGGESTED_SEARCHES = [
-  "novalgina",
-  "fralda",
-  "dipirona",
-  "dorflex",
-  "neosaldina",
+  "Novalgina",
+  "Benegrip",
+  "Stodal",
+  "Cicaplast",
+  "Neosoro",
 ]
 
 type SearchParams = {
@@ -85,7 +85,10 @@ function SuggestedSearches() {
     <ul className="flex flex-wrap gap-2">
       {SUGGESTED_SEARCHES.map((term) => (
         <li key={term}>
-          <a className={badgeVariants({ variant: "outline" })} href={catalogSearchHref(term)}>
+          <a
+            className={badgeVariants({ variant: "outline" })}
+            href={catalogSearchHref(term)}
+          >
             {term}
           </a>
         </li>
@@ -136,7 +139,11 @@ async function SearchSidebar({
 }) {
   const matches = await getMatches(query)
   if (matches.length === 0) {
-    return <p className="text-sm text-muted-foreground">Sem filtros para esta busca.</p>
+    return (
+      <p className="text-sm text-muted-foreground">
+        Sem filtros para esta busca.
+      </p>
+    )
   }
   return <FiltersBody matches={matches} query={query} refine={refine} />
 }
@@ -166,9 +173,15 @@ function SearchingState() {
         <Spinner aria-label="Carregando" className="size-4" />
         Buscando resultados…
       </div>
-      <ul aria-hidden className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6">
+      <ul
+        aria-hidden
+        className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6"
+      >
         {Array.from({ length: 12 }, (_, i) => (
-          <li className="rounded-2xl bg-card p-2.5 ring-1 ring-foreground/10" key={i}>
+          <li
+            className="rounded-2xl bg-card p-2.5 ring-1 ring-foreground/10"
+            key={i}
+          >
             <Skeleton className="aspect-square w-full rounded-xl" />
             <Skeleton className="mt-3 h-4 w-4/5" />
             <Skeleton className="mt-2 h-3 w-1/2" />
@@ -297,7 +310,7 @@ export default async function Page({
       sidebar={sidebar}
     >
       <a
-        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:ring-3 focus:ring-ring/50"
+        className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:ring-3 focus:ring-ring/50"
         href={query ? "#catalogo" : "#topo"}
       >
         {query ? "Ir para o catálogo" : "Ir para o início"}
@@ -314,7 +327,10 @@ export default async function Page({
         <div className="w-full px-4 py-6 sm:px-6">
           <div className="min-w-0 scroll-mt-20 space-y-4" id="catalogo">
             <MobileSearch query={query} refine={refine} />
-            <Suspense fallback={<SearchingState />} key={catalogSearchHref(query, refine)}>
+            <Suspense
+              fallback={<SearchingState />}
+              key={catalogSearchHref(query, refine)}
+            >
               <SearchResults query={query} refine={refine} />
             </Suspense>
           </div>
