@@ -14,7 +14,7 @@ import {
 import { Label } from "@/components/ui/label"
 import { Slider } from "@/components/ui/slider"
 import type { PriceBin } from "@/lib/catalog/refine"
-import { cn } from "@/lib/utils"
+import { cn } from "cn"
 
 const chartConfig = {
   amount: { label: "Produtos", color: "var(--primary)" },

@@ -2,7 +2,7 @@
 
 import Image from "next/image"
 import { useState } from "react"
-import { cn } from "@/lib/utils"
+import { cn } from "cn"
 
 export function ProductGallery({
   images,
@@ -25,7 +25,7 @@ export function ProductGallery({
   }
 
   return (
-    <div className="w-full space-y-3">
+    <div className="mx-auto w-full min-w-0 max-w-64 space-y-3 sm:max-w-sm lg:mx-0 lg:max-w-none">
       <div className="relative aspect-square overflow-hidden rounded-2xl bg-white ring-1 ring-foreground/10">
         <Image
           alt={alt}

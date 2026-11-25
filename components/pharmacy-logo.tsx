@@ -1,7 +1,7 @@
 import Image from "next/image"
 import { PHARMACIES } from "@/lib/pharmacies"
 import type { PharmacySlug } from "@/lib/scrapers/types"
-import { cn } from "@/lib/utils"
+import { cn } from "cn"
 
 export function PharmacyLogo({
   slug,

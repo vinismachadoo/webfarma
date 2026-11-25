@@ -4,7 +4,8 @@ import { countOffers, countOffersByPharmacy } from "@/lib/db/catalog"
 import { PHARMACIES, PHARMACY_LIST } from "@/lib/pharmacies"
 
 const sectionClass = "border-y bg-card/50 px-4 py-8 sm:px-6"
-const innerClass = "mx-auto flex max-w-xs flex-col items-center gap-6 text-center"
+const innerClass =
+  "mx-auto flex max-w-xs flex-col items-center gap-6 text-center"
 
 export async function LandingNumbers() {
   const [total, byPharmacy] = await Promise.all([

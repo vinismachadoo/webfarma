@@ -3,7 +3,7 @@
 import { useId } from "react"
 import { useRouter } from "next/navigation"
 import { LayoutGridIcon, ListIcon } from "lucide-react"
-import { cn } from "@/lib/utils"
+import { cn } from "cn"
 import { PharmacyLogo } from "@/components/pharmacy-logo"
 import { buttonVariants } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"

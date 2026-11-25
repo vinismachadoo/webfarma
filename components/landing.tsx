@@ -15,7 +15,7 @@ import { PharmacyLogo } from "@/components/pharmacy-logo"
 import { SearchForm } from "@/components/site-header"
 import { buttonVariants } from "@/components/ui/button"
 import { PHARMACIES, PHARMACY_LIST } from "@/lib/pharmacies"
-import { cn } from "@/lib/utils"
+import { cn } from "cn"
 
 export const LANDING_LINKS = [
   { href: "#como-funciona", label: "Como funciona" },
@@ -181,20 +181,17 @@ export function Landing({ numbers }: { numbers: React.ReactNode }) {
   return (
     <div className="overflow-x-clip text-balance">
       {/* Hero */}
-      <section
-        className="relative mx-auto w-full max-w-[83rem] border-x bg-[radial-gradient(circle,var(--border)_1px,transparent_1px)] [background-size:16px_16px]"
-        id="topo"
-      >
+      <section className="relative mx-auto w-full max-w-332" id="topo">
         <span
           aria-hidden
-          className="absolute -top-[3px] -left-[3.5px] size-1.5 rounded-full border bg-background"
+          className="absolute -top-0.75 left-[-3.5px] size-1.5 rounded-full border bg-background"
         />
         <span
           aria-hidden
-          className="absolute -top-[3px] -right-[3.5px] size-1.5 rounded-full border bg-background"
+          className="absolute -top-0.75 right-[-3.5px] size-1.5 rounded-full border bg-background"
         />
 
-        <div className="relative min-h-0 pb-16 sm:min-h-[38rem]">
+        <div className="relative min-h-0 pb-16 sm:min-h-152">
           <ul className="sr-only">
             {SOURCES.map((source) => (
               <li key={source.slug}>{PHARMACIES[source.slug].name}</li>
@@ -308,7 +305,9 @@ export function Landing({ numbers }: { numbers: React.ReactNode }) {
                 </span>
               </span>
               <h3 className="leading-snug font-medium">{title}</h3>
-              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{body}</p>
+              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+                {body}
+              </p>
             </li>
           ))}
         </ol>
@@ -374,7 +373,9 @@ export function Landing({ numbers }: { numbers: React.ReactNode }) {
                 />
               ))}
             </div>
-            <h3 className="leading-snug font-medium">Filtro por faixa de preço</h3>
+            <h3 className="leading-snug font-medium">
+              Filtro por faixa de preço
+            </h3>
             <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
               Um histograma mostra onde os preços se concentram para você
               ajustar o orçamento.
@@ -395,7 +396,9 @@ export function Landing({ numbers }: { numbers: React.ReactNode }) {
             <span className="mb-5 flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
               <ImageOffIcon className="size-5" />
             </span>
-            <h3 className="leading-snug font-medium">Falta de estoque sinalizada</h3>
+            <h3 className="leading-snug font-medium">
+              Falta de estoque sinalizada
+            </h3>
             <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
               Indisponíveis vão para o fim da lista, mas o link da loja segue
               ativo.
@@ -406,7 +409,9 @@ export function Landing({ numbers }: { numbers: React.ReactNode }) {
             <span className="mb-5 flex size-10 items-center justify-center rounded-lg bg-primary/10 text-primary">
               <PackageSearchIcon className="size-5" />
             </span>
-            <h3 className="leading-snug font-medium">Mesmo produto, uma só página</h3>
+            <h3 className="leading-snug font-medium">
+              Mesmo produto, uma só página
+            </h3>
             <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
               Unimos ofertas pelo EAN e pelo registro no Ministério da Saúde.
             </p>
@@ -446,7 +451,9 @@ export function Landing({ numbers }: { numbers: React.ReactNode }) {
                 <Icon className="size-4" />
               </span>
               <h3 className="leading-snug font-medium">{title}</h3>
-              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">{body}</p>
+              <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
+                {body}
+              </p>
             </div>
           ))}
         </div>
@@ -470,7 +477,9 @@ export function Landing({ numbers }: { numbers: React.ReactNode }) {
                   +
                 </span>
               </summary>
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">{item.a}</p>
+              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                {item.a}
+              </p>
             </details>
           ))}
         </div>
@@ -494,8 +503,7 @@ export function Landing({ numbers }: { numbers: React.ReactNode }) {
         <p>
           Farmadiff compara preços publicados por Pague Menos, Venancio,
           Pacheco, São Paulo, Indiana e Drogasmil. Os preços podem mudar na
-          loja; confira
-          antes de comprar.
+          loja; confira antes de comprar.
         </p>
       </footer>
     </div>

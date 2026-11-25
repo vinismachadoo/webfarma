@@ -11,7 +11,7 @@ import {
 export function SearchInput({
   id,
   defaultValue,
-  placeholder = "Ex.: novalgina, fralda Pampers, dipirona…",
+  placeholder = "Novalgina",
 }: {
   id: string
   defaultValue: string

@@ -5,7 +5,7 @@ import {
   InputGroupAddon,
   InputGroupButton,
 } from "@/components/ui/input-group"
-import { cn } from "@/lib/utils"
+import { cn } from "cn"
 import { Label } from "@/components/ui/label"
 import { LandingNav } from "@/components/landing-nav"
 import { Logo } from "@/components/logo"
@@ -42,7 +42,8 @@ export function SearchForm({
       {refine?.pharmacies.map((pharmacy) => (
         <input key={pharmacy} name="rede" type="hidden" value={pharmacy} />
       ))}
-      <InputGroup className={cn("mx-auto max-w-2xl", large ? "h-10 bg-background shadow-sm [&_input]:text-sm" : "h-9")}>
+      <InputGroup className={cn("mx-auto max-w-2xl", "[&_input]:text-sm",
+          large ? "h-10 bg-background shadow-sm" : "h-9")}>
         <InputGroupAddon>
           <SearchIcon />
         </InputGroupAddon>

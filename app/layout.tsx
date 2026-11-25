@@ -2,9 +2,10 @@ import type { Metadata, Viewport } from "next"
 import { Geist_Mono, Inter } from "next/font/google"
 
 import "./globals.css"
+import { DevTools } from "@/components/dev-tools"
 import { PwaInstallPrompt } from "@/components/pwa-install-prompt"
 import { ThemeProvider } from "@/components/theme-provider"
-import { cn } from "@/lib/utils"
+import { cn } from "cn"
 import { TooltipProvider } from "@/components/ui/tooltip"
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans" })
@@ -61,6 +62,7 @@ export default function RootLayout({
         <TooltipProvider>
           <ThemeProvider>
             <PwaInstallPrompt />
+            <DevTools />
             {children}
           </ThemeProvider>
         </TooltipProvider>
