@@ -54,6 +54,12 @@ BEGIN
   END IF;
 END $$;
 
+-- Which product an offer belongs to (see lib/catalog/grouping.ts). On a database
+-- that already has offers, run "npm run db:migrate" to fill it.
+ALTER TABLE offers ADD COLUMN IF NOT EXISTS product_key TEXT;
+
+CREATE INDEX IF NOT EXISTS idx_offers_product_key ON offers (product_key);
+CREATE INDEX IF NOT EXISTS idx_offers_name_without_ean ON offers (normalized_name) WHERE normalized_ean IS NULL;
 CREATE INDEX IF NOT EXISTS idx_offers_search_vector ON offers USING GIN (search_vector);
 CREATE INDEX IF NOT EXISTS idx_offers_ean ON offers (ean);
 CREATE INDEX IF NOT EXISTS idx_offers_normalized_ean ON offers (normalized_ean);

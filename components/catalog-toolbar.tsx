@@ -127,9 +127,11 @@ export function CatalogToolbar({
 export function ViewToggle({
   query,
   refine,
+  page,
 }: {
   query: string
   refine: CatalogRefine
+  page: number
 }) {
   const options = [
     { view: "lista", label: "Lista", Icon: ListIcon },
@@ -163,7 +165,7 @@ export function ViewToggle({
                   ? states.on
                   : states.off
             )}
-            href={catalogSearchHref(query, { ...refine, view })}
+            href={catalogSearchHref(query, { ...refine, view }, page)}
             key={view}
             title={label}
           >
@@ -178,15 +180,15 @@ export function ViewToggle({
 
 export function ClearFiltersLink({
   query,
-  view,
+  refine: { view, limit },
 }: {
   query: string
-  view?: CatalogRefine["view"]
+  refine: CatalogRefine
 }) {
   return (
     <a
       className={buttonVariants({ variant: "ghost", size: "xs" })}
-      href={catalogSearchHref(query, { view })}
+      href={catalogSearchHref(query, { view, limit })}
     >
       Limpar filtros
     </a>

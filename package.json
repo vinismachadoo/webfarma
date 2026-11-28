@@ -17,6 +17,7 @@
     "scrape:indiana": "tsx scripts/scrape-vtex.ts --pharmacy indiana",
     "scrape:sao-paulo": "tsx scripts/scrape-vtex.ts --pharmacy sao-paulo",
     "scrape:drogasmil": "tsx scripts/scrape-vtex.ts --pharmacy drogasmil",
+    "db:migrate": "tsx scripts/migrate-product-keys.ts",
     "search:catalog": "tsx scripts/search-catalog.ts"
   },
   "dependencies": {

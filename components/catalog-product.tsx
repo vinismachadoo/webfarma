@@ -85,7 +85,11 @@ export function CatalogProduct({
             <li className="flex" key={`${offer.pharmacy}-${offer.skuId}`}>
               <Tooltip>
                 <TooltipTrigger render={<span className="flex" />}>
-                  <PharmacyLogo size="xs" slug={offer.pharmacy} />
+                  <PharmacyLogo
+                    size="xs"
+                    slug={offer.pharmacy}
+                    unavailable={!offer.available || offer.price == null}
+                  />
                   <span className="sr-only">
                     {PHARMACIES[offer.pharmacy].name}
                   </span>

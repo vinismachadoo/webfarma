@@ -1,8 +1,21 @@
 import fs from "node:fs"
 import path from "node:path"
-import { Pool } from "pg"
+import { Pool, type PoolClient } from "pg"
+import { baseKey } from "@/lib/catalog/grouping"
 import { cheapestAvailablePrice } from "@/lib/catalog/price"
+import {
+  isSearchableQuery,
+  priceHistogram,
+  type PriceBin,
+} from "@/lib/catalog/refine"
+import { regroupAffected, type RegroupSeeds } from "@/lib/db/product-keys"
 import { SCHEMA_SQL } from "@/lib/db/schema"
+import {
+  PARTIAL_MATCH,
+  TEXT_MATCH,
+  searchSql,
+  type SearchParams,
+} from "@/lib/db/search"
 import type { CatalogOffer, ComparisonGroup, PharmacySlug } from "@/lib/scrapers/types"
 
 function loadEnvLocal() {
@@ -46,20 +59,69 @@ async function getDb() {
 
 export async function upsertOffers(offers: CatalogOffer[]) {
   if (offers.length === 0) return
-  const db = await getDb()
+  const pool = await getDb()
+  const db = await pool.connect()
+  try {
+    await db.query("BEGIN")
+    await writeOffers(db, offers)
+    await db.query("COMMIT")
+  } catch (error) {
+    await db.query("ROLLBACK")
+    throw error
+  } finally {
+    db.release()
+  }
+}
 
+async function writeOffers(db: PoolClient, offers: CatalogOffer[]) {
   const keys = offers.map((o) => `${o.pharmacy}:${o.skuId}`)
   const existing = await db.query(
-    `SELECT pharmacy, sku_id, price, list_price FROM offers
+    `SELECT pharmacy, sku_id, price, list_price, normalized_ean, normalized_name,
+       ms_registry, product_key FROM offers
      WHERE (pharmacy, sku_id) IN (SELECT unnest($1::text[]), unnest($2::text[]))`,
     [offers.map((o) => o.pharmacy), offers.map((o) => o.skuId)]
   )
   const previous = new Map(
     existing.rows.map((row) => [
       `${row.pharmacy}:${row.sku_id}`,
-      { price: row.price as number | null, listPrice: row.list_price as number | null },
+      {
+        price: row.price as number | null,
+        listPrice: row.list_price as number | null,
+        normalizedEan: row.normalized_ean as string | null,
+        normalizedName: (row.normalized_name ?? "") as string,
+        msRegistry: row.ms_registry as string | null,
+        productKey: row.product_key as string | null,
+      },
     ])
   )
+
+  // Most writes only change prices. Regrouping runs when an offer is new, has no
+  // product key yet, or changed what identifies its product.
+  const seeds: RegroupSeeds = {
+    productKeys: new Set(),
+    baseKeys: new Set(),
+    registries: new Set(),
+  }
+  offers.forEach((offer, i) => {
+    const prev = previous.get(keys[i])
+    const same =
+      prev?.productKey != null &&
+      prev.normalizedEan === offer.normalizedEan &&
+      prev.normalizedName === offer.normalizedName &&
+      prev.msRegistry === offer.msRegistry
+    if (same) return
+    for (const version of [offer, prev]) {
+      if (!version) continue
+      seeds.baseKeys.add(baseKey({ ...version, pharmacy: offer.pharmacy }))
+      if (version.msRegistry) seeds.registries.add(version.msRegistry)
+    }
+    if (prev?.productKey) seeds.productKeys.add(prev.productKey)
+  })
+  const regroup = seeds.baseKeys.size > 0
+  // Taken before writing any row, so two regroupings never wait on each other.
+  if (regroup) {
+    await db.query("SELECT pg_advisory_xact_lock(hashtext('product_key'))")
+  }
 
   const columns = [
     "pharmacy", "product_id", "sku_id", "ean", "normalized_ean", "name",
@@ -124,6 +186,8 @@ export async function upsertOffers(offers: CatalogOffer[]) {
     values
   )
 
+  if (regroup) await regroupAffected(db, seeds)
+
   const historyRows: string[] = []
   const historyValues: unknown[] = []
   offers.forEach((offer, i) => {
@@ -143,8 +207,6 @@ export async function upsertOffers(offers: CatalogOffer[]) {
   }
 }
 
-export type SearchResult = CatalogOffer & { id: number }
-
 function toTsQuery(query: string) {
   return query
     .trim()
@@ -154,185 +216,135 @@ function toTsQuery(query: string) {
     .join(" & ")
 }
 
-export async function searchOffers(query: string, limit = 80): Promise<SearchResult[]> {
-  const db = await getDb()
+export type CatalogSearch = {
+  /** Products of the requested page only, already filtered and sorted. */
+  groups: ComparisonGroup[]
+  /** Products found by the term, before any filter. */
+  matches: number
+  /** Products left after the filters, across all pages. */
+  total: number
+  page: number
+  pageCount: number
+  bounds: { min: number; max: number } | null
+  bins: PriceBin[]
+}
+
+type SearchRow = {
+  matches: number
+  total: number
+  page: number
+  min_price: number | null
+  max_price: number | null
+  prices: number[]
+  rows: Array<{ key: string; name: string }>
+}
+
+export async function searchCatalog(
+  query: string,
+  { sort, pharmacies, minPrice, maxPrice, limit }: SearchParams,
+  page = 1
+): Promise<CatalogSearch> {
+  const nothing: CatalogSearch = {
+    groups: [],
+    matches: 0,
+    total: 0,
+    page: 1,
+    pageCount: 1,
+    bounds: null,
+    bins: [],
+  }
   const trimmed = query.trim()
-  if (!trimmed) return []
+  // Too broad to be worth a query.
+  if (!isSearchableQuery(trimmed)) return nothing
+  const db = await getDb()
+
+  const run = async (match: string, term: string) => {
+    const result = await db.query<SearchRow>(searchSql(match, sort), [
+      term,
+      pharmacies,
+      minPrice,
+      maxPrice,
+      page,
+      limit,
+    ])
+    return result.rows[0]
+  }
 
   const tsQuery = toTsQuery(trimmed)
-  if (tsQuery) {
-    const result = await db.query(
-      `
-        SELECT *
-        FROM offers
-        WHERE search_vector @@ to_tsquery('portuguese', $1)
-        ORDER BY price IS NULL, price ASC
-        LIMIT $2
-      `,
-      [tsQuery, limit]
-    )
-    if (result.rows.length > 0) return result.rows.map(rowToOffer)
+  let found = tsQuery ? await run(TEXT_MATCH, tsQuery) : null
+  // Partial text search, only when the full-text one finds nothing at all.
+  if (!found?.matches) {
+    found = await run(PARTIAL_MATCH, `%${trimmed}%`)
   }
 
-  const like = `%${trimmed}%`
-  const fallback = await db.query(
-    `
-      SELECT *
-      FROM offers
-      WHERE name ILIKE $1 OR brand ILIKE $1 OR active_ingredient ILIKE $1
-        OR ean ILIKE $1 OR search_text ILIKE $1 OR slug ILIKE $1 OR category ILIKE $1
-      ORDER BY price IS NULL, price ASC
-      LIMIT $2
-    `,
-    [like, limit]
-  )
-  return fallback.rows.map(rowToOffer)
-}
+  if (!found.matches) return nothing
 
-export async function searchCompared(query: string, limit = 80): Promise<ComparisonGroup[]> {
-  const matches = await searchOffers(query, limit)
-  if (matches.length === 0) return []
+  const bounds =
+    found.min_price != null && found.max_price != null
+      ? {
+          min: Math.floor(found.min_price),
+          max: Math.ceil(found.max_price),
+        }
+      : null
 
-  return groupOffers(await expandRelated(matches))
-}
-
-function isRealMsRegistry(value: string | null): value is string {
-  return Boolean(value) && /^\d{9,13}$/.test(value!) && !/^0+$/.test(value!)
-}
-
-function groupOffers(offers: Iterable<CatalogOffer>): ComparisonGroup[] {
-  const list = [...offers]
-  const parent = list.map((_, index) => index)
-  const find = (index: number): number => {
-    while (parent[index] !== index) {
-      parent[index] = parent[parent[index]]
-      index = parent[index]
-    }
-    return index
+  return {
+    groups: await loadPage(found.rows, pharmacies),
+    matches: found.matches,
+    total: found.total,
+    page: found.page,
+    pageCount: Math.max(1, Math.ceil(found.total / limit)),
+    bounds,
+    bins: priceHistogram(found.prices, bounds),
   }
-  // An MS registry only identifies a product when it is a real registry
-  // number (not "ISENTO"/zeros) and no single pharmacy sells several distinct
-  // products under it (registries are sometimes shared by a whole product line).
-  const keysByMs = new Map<string, Map<string, Set<string>>>()
-  for (const offer of list) {
-    if (!isRealMsRegistry(offer.msRegistry)) continue
-    const byPharmacy = keysByMs.get(offer.msRegistry) ?? new Map()
-    const keys = byPharmacy.get(offer.pharmacy) ?? new Set<string>()
-    keys.add(offer.normalizedEan ?? offer.normalizedName)
-    byPharmacy.set(offer.pharmacy, keys)
-    keysByMs.set(offer.msRegistry, byPharmacy)
-  }
-  const usableMs = (registry: string | null): registry is string =>
-    isRealMsRegistry(registry) &&
-    [...(keysByMs.get(registry)?.values() ?? [])].every((keys) => keys.size === 1)
-
-  const firstByToken = new Map<string, number>()
-  list.forEach((offer, index) => {
-    const tokens = [
-      `k:${offer.normalizedEan ?? offer.normalizedName}`,
-      ...(usableMs(offer.msRegistry) ? [`ms:${offer.msRegistry}`] : []),
-    ]
-    for (const token of tokens) {
-      const seen = firstByToken.get(token)
-      if (seen === undefined) firstByToken.set(token, index)
-      else parent[find(index)] = find(seen)
-    }
-  })
-
-  const groups = new Map<number, ComparisonGroup>()
-
-  list.forEach((offer, index) => {
-    const root = find(index)
-    const current = groups.get(root)
-
-    if (!current) {
-      groups.set(root, {
-        key: offer.normalizedEan ?? offer.normalizedName,
-        name: offer.name,
-        brand: offer.brand,
-        ean: offer.ean,
-        activeIngredient: offer.activeIngredient,
-        imageUrl: offer.imageUrl,
-        imageUrls: uniqueImageUrls(offer),
-        offers: [offer],
-        cheapestPrice: null,
-      })
-      return
-    }
-
-    current.offers.push(offer)
-    if (offer.normalizedEan && (!current.ean || offer.normalizedEan < current.key)) {
-      current.key = offer.normalizedEan
-    }
-    if (!current.ean && offer.ean) current.ean = offer.ean
-    if (!current.brand && offer.brand) current.brand = offer.brand
-    if (!current.activeIngredient && offer.activeIngredient) {
-      current.activeIngredient = offer.activeIngredient
-    }
-    if (!current.imageUrl && offer.imageUrl) current.imageUrl = offer.imageUrl
-    mergeImageUrls(current.imageUrls, offer)
-  })
-
-  return [...groups.values()]
-    .map((group) => ({
-      ...group,
-      cheapestPrice: cheapestAvailablePrice(group.offers),
-      offers: group.offers.sort((a, b) => {
-        if (a.available !== b.available) return a.available ? -1 : 1
-        if (a.price == null) return 1
-        if (b.price == null) return -1
-        return a.price - b.price
-      }),
-    }))
-    .sort((a, b) => {
-      if (a.cheapestPrice == null) return 1
-      if (b.cheapestPrice == null) return -1
-      return a.cheapestPrice - b.cheapestPrice
-    })
 }
 
-/** Loads every offer sharing an EAN or MS registry with the given ones. */
-async function expandRelated(offers: SearchResult[]): Promise<SearchResult[]> {
+/** Full data of one page of products, keeping the order of the search. */
+async function loadPage(
+  rows: SearchRow["rows"],
+  pharmacies: PharmacySlug[]
+): Promise<ComparisonGroup[]> {
+  if (rows.length === 0) return []
   const db = await getDb()
-  const merged = new Map<string, SearchResult>()
-  for (const offer of offers) merged.set(`${offer.pharmacy}:${offer.skuId}`, offer)
-
-  const seenEans = new Set<string>()
-  const seenMs = new Set<string>()
-  for (let round = 0; round < 3; round++) {
-    const eans = [
-      ...new Set(
-        [...merged.values()].map((o) => o.normalizedEan).filter(Boolean)
-      ),
-    ].filter((ean): ean is string => !seenEans.has(ean!))
-    const ms = [
-      ...new Set([...merged.values()].map((o) => o.msRegistry)),
-    ].filter(
-      (value): value is string => isRealMsRegistry(value) && !seenMs.has(value)
-    )
-    if (eans.length === 0 && ms.length === 0) break
-    eans.forEach((ean) => seenEans.add(ean))
-    ms.forEach((value) => seenMs.add(value))
-
-    const clauses: string[] = []
-    const params: unknown[] = []
-    if (eans.length) {
-      params.push(eans)
-      clauses.push(`normalized_ean = ANY($${params.length}::text[])`)
-    }
-    if (ms.length) {
-      params.push(ms)
-      clauses.push(`ms_registry = ANY($${params.length}::text[])`)
-    }
-    const result = await db.query(
-      `SELECT * FROM offers WHERE ${clauses.join(" OR ")}`,
-      params
-    )
-    for (const row of result.rows.map(rowToOffer)) {
-      merged.set(`${row.pharmacy}:${row.skuId}`, row)
-    }
+  const result = await db.query(
+    `SELECT * FROM offers
+     WHERE product_key = ANY($1::text[])
+       AND (cardinality($2::text[]) = 0 OR pharmacy = ANY($2::text[]))
+     ORDER BY available DESC, price ASC NULLS LAST, id`,
+    [rows.map((row) => row.key), pharmacies]
+  )
+  const byKey = new Map<string, CatalogOffer[]>()
+  for (const row of result.rows) {
+    const key = String(row.product_key)
+    const offers = byKey.get(key) ?? []
+    offers.push(rowToOffer(row))
+    byKey.set(key, offers)
   }
-  return [...merged.values()]
+
+  return rows.flatMap(({ key, name }) => {
+    const offers = byKey.get(key)
+    // The name the search sorted by, so the card matches its position.
+    return offers ? [{ ...buildGroup(key, offers), name }] : []
+  })
+}
+
+/** Expects the offers sorted: in stock first, then by price. */
+function buildGroup(key: string, offers: CatalogOffer[]): ComparisonGroup {
+  const first = <T,>(pick: (offer: CatalogOffer) => T | null) =>
+    offers.map(pick).find(Boolean) ?? null
+  const imageUrls: string[] = []
+  for (const offer of offers) mergeImageUrls(imageUrls, offer)
+
+  return {
+    key,
+    name: offers[0].name,
+    brand: first((offer) => offer.brand),
+    ean: first((offer) => offer.ean),
+    activeIngredient: first((offer) => offer.activeIngredient),
+    imageUrl: first((offer) => offer.imageUrl),
+    imageUrls,
+    offers,
+    cheapestPrice: cheapestAvailablePrice(offers),
+  }
 }
 
 export async function countOffers() {
@@ -385,10 +397,9 @@ function parseImageUrls(raw: unknown, fallback: unknown) {
   return typeof fallback === "string" && fallback ? [fallback] : []
 }
 
-function rowToOffer(row: Record<string, unknown>): SearchResult {
+function rowToOffer(row: Record<string, unknown>): CatalogOffer {
   return {
-    id: Number(row.id),
-    pharmacy: row.pharmacy as SearchResult["pharmacy"],
+    pharmacy: row.pharmacy as CatalogOffer["pharmacy"],
     productId: String(row.product_id),
     skuId: String(row.sku_id),
     ean: (row.ean as string | null) ?? null,
@@ -411,14 +422,28 @@ function rowToOffer(row: Record<string, unknown>): SearchResult {
   }
 }
 
+/** Accepts the product key, or the EAN/name of any of its offers. */
 export async function getProductGroup(key: string): Promise<ComparisonGroup | null> {
   const db = await getDb()
-  const result = await db.query(
-    `SELECT * FROM offers WHERE normalized_ean = $1 OR (normalized_ean IS NULL AND normalized_name = $1)`,
-    [key]
-  )
-  const rows = result.rows.map(rowToOffer)
+  const select = (where: string) =>
+    db.query(
+      `SELECT * FROM offers WHERE product_key = ${where}
+       ORDER BY available DESC, price ASC NULLS LAST, id`,
+      [key]
+    )
 
-  if (rows.length === 0) return null
-  return groupOffers(await expandRelated(rows))[0] ?? null
+  let result = await select("$1")
+  if (result.rows.length === 0) {
+    result = await select(`(
+      SELECT product_key FROM offers
+      WHERE normalized_ean = $1 OR (normalized_ean IS NULL AND normalized_name = $1)
+      LIMIT 1
+    )`)
+  }
+  if (result.rows.length === 0) return null
+
+  return buildGroup(
+    String(result.rows[0].product_key),
+    result.rows.map(rowToOffer)
+  )
 }

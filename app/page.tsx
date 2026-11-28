@@ -14,6 +14,7 @@ import {
   LandingNumbersSkeleton,
 } from "@/components/landing-numbers"
 import { LiveCatalog } from "@/components/live-catalog"
+import { CatalogPagination } from "@/components/catalog-pagination"
 import { MobileFilters } from "@/components/mobile-filters"
 import { AppShell } from "@/components/app-shell"
 import { SidebarContent, SidebarGroup } from "@/components/ui/sidebar"
@@ -34,15 +35,15 @@ import {
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 import {
+  MIN_QUERY_MESSAGE,
   catalogSearchHref,
   hasActiveFilters,
+  isSearchableQuery,
   parseCatalogRefine,
-  priceBounds,
-  priceHistogram,
-  refineGroups,
+  parsePage,
   type CatalogRefine,
 } from "@/lib/catalog/refine"
-import { searchCompared } from "@/lib/db/catalog"
+import { searchCatalog, type CatalogSearch } from "@/lib/db/catalog"
 import { cn } from "cn"
 
 const SUGGESTED_SEARCHES = [
@@ -60,14 +61,22 @@ type SearchParams = {
   rede?: string | string[]
   min?: string | string[]
   max?: string | string[]
+  pagina?: string | string[]
+  limite?: string | string[]
 }
 
 function firstParam(value: string | string[] | undefined) {
   return (Array.isArray(value) ? value[0] : value)?.trim() ?? ""
 }
 
-// Shared by the sidebar and the results so a search hits the database once per request.
-const getMatches = cache((query: string) => searchCompared(query))
+// Shared by the sidebar and the results so a search hits the database once per
+// request. `cache` compares arguments by identity, hence the single string.
+const getSearchByKey = cache((key: string) => {
+  const [query, refine, page] = JSON.parse(key) as [string, CatalogRefine, number]
+  return searchCatalog(query, refine, page)
+})
+const getSearch = (query: string, refine: CatalogRefine, page: number) =>
+  getSearchByKey(JSON.stringify([query, refine, page]))
 
 export async function generateMetadata({
   searchParams,
@@ -100,28 +109,22 @@ function SuggestedSearches() {
 function FiltersBody({
   query,
   refine,
-  matches,
+  search,
 }: {
   query: string
   refine: CatalogRefine
-  matches: Awaited<ReturnType<typeof getMatches>>
+  search: CatalogSearch
 }) {
-  const bounds = priceBounds(matches)
-  const bins = priceHistogram(
-    refineGroups(matches, { ...refine, minPrice: null, maxPrice: null }),
-    bounds
-  )
-
   return (
     <div className="flex flex-col gap-4">
       {hasActiveFilters(refine) ? (
         <div className="flex justify-end">
-          <ClearFiltersLink query={query} view={refine.view} />
+          <ClearFiltersLink query={query} refine={refine} />
         </div>
       ) : null}
       <CatalogToolbar
-        bins={bins}
-        bounds={bounds}
+        bins={search.bins}
+        bounds={search.bounds}
         key={catalogSearchHref(query, refine)}
         query={query}
         refine={refine}
@@ -133,19 +136,21 @@ function FiltersBody({
 async function SearchSidebar({
   query,
   refine,
+  page,
 }: {
   query: string
   refine: CatalogRefine
+  page: number
 }) {
-  const matches = await getMatches(query)
-  if (matches.length === 0) {
+  const search = await getSearch(query, refine, page)
+  if (search.matches === 0) {
     return (
       <p className="text-sm text-muted-foreground">
         Sem filtros para esta busca.
       </p>
     )
   }
-  return <FiltersBody matches={matches} query={query} refine={refine} />
+  return <FiltersBody query={query} refine={refine} search={search} />
 }
 
 function SidebarSkeleton() {
@@ -196,13 +201,16 @@ function SearchingState() {
 async function SearchResults({
   query,
   refine,
+  page,
 }: {
   query: string
   refine: CatalogRefine
+  page: number
 }) {
-  const matches = await getMatches(query)
+  const search = await getSearch(query, refine, page)
+  const { groups, total } = search
 
-  if (matches.length === 0) {
+  if (search.matches === 0) {
     return (
       <Empty className="border border-dashed">
         <EmptyHeader>
@@ -218,8 +226,6 @@ async function SearchResults({
       </Empty>
     )
   }
-
-  const groups = refineGroups(matches, refine)
 
   return (
     <>
@@ -238,14 +244,14 @@ async function SearchResults({
           </BreadcrumbList>
         </Breadcrumb>
         <h1 className="sr-only">
-          {groups.length}{" "}
-          {groups.length === 1 ? "produto encontrado" : "produtos encontrados"}
+          {total.toLocaleString("pt-BR")}{" "}
+          {total === 1 ? "produto encontrado" : "produtos encontrados"}
         </h1>
         <div className="flex shrink-0 items-center gap-2">
           <MobileFilters>
-            <FiltersBody matches={matches} query={query} refine={refine} />
+            <FiltersBody query={query} refine={refine} search={search} />
           </MobileFilters>
-          <ViewToggle query={query} refine={refine} />
+          <ViewToggle page={search.page} query={query} refine={refine} />
         </div>
       </div>
 
@@ -255,11 +261,12 @@ async function SearchResults({
             <EmptyTitle>Nenhum produto com esses filtros</EmptyTitle>
             <EmptyDescription>
               Ajuste a rede ou a faixa de preço para ver de novo os{" "}
-              {matches.length} resultados de “{query}”.
+              {search.matches.toLocaleString("pt-BR")}{" "}
+              {search.matches === 1 ? "resultado" : "resultados"} de “{query}”.
             </EmptyDescription>
           </EmptyHeader>
           <EmptyContent>
-            <ClearFiltersLink query={query} view={refine.view} />
+            <ClearFiltersLink query={query} refine={refine} />
           </EmptyContent>
         </Empty>
       ) : (
@@ -275,6 +282,13 @@ async function SearchResults({
           view={refine.view}
         />
       )}
+
+      <CatalogPagination
+        page={search.page}
+        pageCount={search.pageCount}
+        query={query}
+        refine={refine}
+      />
     </>
   )
 }
@@ -287,12 +301,15 @@ export default async function Page({
   const params = await searchParams
   const query = firstParam(params.q)
   const refine = parseCatalogRefine(params)
+  const page = parsePage(params.pagina)
 
-  const sidebar = query ? (
+  const searchable = isSearchableQuery(query)
+
+  const sidebar = searchable ? (
     <SidebarContent>
       <SidebarGroup className="p-4">
         <Suspense fallback={<SidebarSkeleton />}>
-          <SearchSidebar query={query} refine={refine} />
+          <SearchSidebar page={page} query={query} refine={refine} />
         </Suspense>
       </SidebarGroup>
     </SidebarContent>
@@ -327,12 +344,24 @@ export default async function Page({
         <div className="w-full px-4 py-6 sm:px-6">
           <div className="min-w-0 scroll-mt-20 space-y-4" id="catalogo">
             <MobileSearch query={query} refine={refine} />
-            <Suspense
-              fallback={<SearchingState />}
-              key={catalogSearchHref(query, refine)}
-            >
-              <SearchResults query={query} refine={refine} />
-            </Suspense>
+            {searchable ? (
+              <Suspense
+                fallback={<SearchingState />}
+                key={catalogSearchHref(query, refine, page)}
+              >
+                <SearchResults page={page} query={query} refine={refine} />
+              </Suspense>
+            ) : (
+              // Only reachable by editing the URL or following an old link.
+              <Empty className="border border-dashed">
+                <EmptyHeader>
+                  <EmptyTitle>{MIN_QUERY_MESSAGE}</EmptyTitle>
+                </EmptyHeader>
+                <EmptyContent>
+                  <SuggestedSearches />
+                </EmptyContent>
+              </Empty>
+            )}
           </div>
         </div>
       )}

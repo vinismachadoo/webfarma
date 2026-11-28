@@ -1,6 +1,5 @@
-import { cheapestAvailablePrice } from "@/lib/catalog/price"
 import { PHARMACY_LIST } from "@/lib/pharmacies"
-import type { ComparisonGroup, PharmacySlug } from "@/lib/scrapers/types"
+import type { PharmacySlug } from "@/lib/scrapers/types"
 
 export const SORT_ORDERS = [
   "preco",
@@ -24,12 +23,30 @@ export const SORT_LABELS: Record<SortOrder, string> = {
 export const VIEW_MODES = ["lista", "grade"] as const
 export type ViewMode = (typeof VIEW_MODES)[number]
 
+export const PAGE_SIZES = [24, 36, 48] as const
+export type PageSize = (typeof PAGE_SIZES)[number]
+export const DEFAULT_PAGE_SIZE: PageSize = 48
+
+export const MIN_QUERY_LENGTH = 3
+export const MIN_QUERY_MESSAGE = `Digite pelo menos ${MIN_QUERY_LENGTH} letras ou números`
+/**
+ * Some word of the term needs this many letters or digits: "a" or "a b" would
+ * match most of the catalog. Also used as the search field's `pattern`.
+ */
+export const QUERY_PATTERN = `.*[\\p{L}\\p{N}]{${MIN_QUERY_LENGTH},}.*`
+const SEARCHABLE_QUERY = new RegExp(`^(?:${QUERY_PATTERN})$`, "u")
+
+export function isSearchableQuery(query: string) {
+  return SEARCHABLE_QUERY.test(query)
+}
+
 export type CatalogRefine = {
   view: ViewMode | null
   sort: SortOrder
   pharmacies: PharmacySlug[]
   minPrice: number | null
   maxPrice: number | null
+  limit: PageSize
 }
 
 const PHARMACY_SLUGS = new Set(PHARMACY_LIST.map((pharmacy) => pharmacy.slug))
@@ -51,7 +68,13 @@ export function parseCatalogRefine(params: {
   rede?: string | string[]
   min?: string | string[]
   max?: string | string[]
+  limite?: string | string[]
 }): CatalogRefine {
+  const limitRaw = Number(firstParam(params.limite))
+  const limit = PAGE_SIZES.includes(limitRaw as PageSize)
+    ? (limitRaw as PageSize)
+    : DEFAULT_PAGE_SIZE
+
   const sortRaw = firstParam(params.ordem)
   const sort = SORT_ORDERS.includes(sortRaw as SortOrder)
     ? (sortRaw as SortOrder)
@@ -80,7 +103,13 @@ export function parseCatalogRefine(params: {
       pharmacies.length === PHARMACY_LIST.length ? [] : pharmacies,
     minPrice: parsePrice(params.min),
     maxPrice: parsePrice(params.max),
+    limit,
   }
+}
+
+export function parsePage(value: string | string[] | undefined) {
+  const page = Number(firstParam(value))
+  return Number.isInteger(page) && page > 0 ? Math.min(page, 100_000) : 1
 }
 
 export function hasActiveFilters(refine: CatalogRefine) {
@@ -91,98 +120,11 @@ export function hasActiveFilters(refine: CatalogRefine) {
   )
 }
 
-export function priceBounds(groups: ComparisonGroup[]) {
-  const prices = groups
-    .map((group) => group.cheapestPrice)
-    .filter((price): price is number => price != null)
-
-  if (prices.length === 0) return null
-  return {
-    min: Math.floor(Math.min(...prices)),
-    max: Math.ceil(Math.max(...prices)),
-  }
-}
-
-export function refineGroups(
-  groups: ComparisonGroup[],
-  refine: CatalogRefine
-): ComparisonGroup[] {
-  const filtered = groups
-    .map((group) => {
-      const offers =
-        refine.pharmacies.length > 0
-          ? group.offers.filter((offer) =>
-              refine.pharmacies.includes(offer.pharmacy)
-            )
-          : group.offers
-
-      const cheapestPrice = cheapestAvailablePrice(offers)
-
-      return { ...group, offers, cheapestPrice }
-    })
-    .filter((group) => {
-      if (group.offers.length === 0) return false
-      if (
-        refine.minPrice != null &&
-        (group.cheapestPrice == null || group.cheapestPrice < refine.minPrice)
-      ) {
-        return false
-      }
-      if (
-        refine.maxPrice != null &&
-        (group.cheapestPrice == null || group.cheapestPrice > refine.maxPrice)
-      ) {
-        return false
-      }
-      return true
-    })
-
-  const byName = (a: ComparisonGroup, b: ComparisonGroup) =>
-    a.name.localeCompare(b.name, "pt-BR", { sensitivity: "base" })
-
-  const byPrice = (a: ComparisonGroup, b: ComparisonGroup, desc: boolean) => {
-    if (a.cheapestPrice == null) return 1
-    if (b.cheapestPrice == null) return -1
-    if (a.cheapestPrice !== b.cheapestPrice) {
-      return desc
-        ? b.cheapestPrice - a.cheapestPrice
-        : a.cheapestPrice - b.cheapestPrice
-    }
-    return byName(a, b)
-  }
-
-  const inStock = (group: ComparisonGroup) =>
-    group.offers.some((offer) => offer.available && offer.price != null)
-
-  return [...filtered].sort((a, b) => {
-    // Unavailable products always go last, whatever the chosen order.
-    const availability = Number(inStock(b)) - Number(inStock(a))
-    if (availability !== 0) return availability
-
-    switch (refine.sort) {
-      case "nome":
-        return byName(a, b)
-      case "nome-desc":
-        return byName(b, a)
-      case "preco-desc":
-        return byPrice(a, b, true)
-      case "redes":
-      case "redes-asc": {
-        const diff =
-          refine.sort === "redes"
-            ? b.offers.length - a.offers.length
-            : a.offers.length - b.offers.length
-        return diff !== 0 ? diff : byPrice(a, b, false)
-      }
-      default:
-        return byPrice(a, b, false)
-    }
-  })
-}
-
 export function catalogSearchHref(
   query: string,
-  refine?: Partial<CatalogRefine>
+  refine?: Partial<CatalogRefine>,
+  /** Left out when the search or a filter changes, which goes back to page 1. */
+  page = 1
 ) {
   const params = new URLSearchParams()
   if (query) params.set("q", query)
@@ -193,6 +135,10 @@ export function catalogSearchHref(
   }
   if (refine?.minPrice != null) params.set("min", String(refine.minPrice))
   if (refine?.maxPrice != null) params.set("max", String(refine.maxPrice))
+  if (refine?.limit && refine.limit !== DEFAULT_PAGE_SIZE) {
+    params.set("limite", String(refine.limit))
+  }
+  if (page > 1) params.set("pagina", String(page))
   const search = params.toString()
   return search ? `/?${search}` : "/"
 }
@@ -200,7 +146,7 @@ export function catalogSearchHref(
 export type PriceBin = { start: number; end: number; amount: number }
 
 export function priceHistogram(
-  groups: ComparisonGroup[],
+  prices: number[],
   bounds: { min: number; max: number } | null,
   maxBins = 24
 ): PriceBin[] {
@@ -213,11 +159,10 @@ export function priceHistogram(
     amount: 0,
   }))
 
-  for (const group of groups) {
-    if (group.cheapestPrice == null) continue
+  for (const price of prices) {
     const index = Math.min(
       count - 1,
-      Math.max(0, Math.floor((group.cheapestPrice - bounds.min) / width))
+      Math.max(0, Math.floor((price - bounds.min) / width))
     )
     bins[index].amount += 1
   }
