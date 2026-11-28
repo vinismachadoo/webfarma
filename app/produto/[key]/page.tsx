@@ -215,6 +215,7 @@ export default async function ProductPage({
                         key={`${offer.pharmacy}-${offer.skuId}`}
                         size="md"
                         slug={offer.pharmacy}
+                        unavailable={!inStock}
                       />
                     ))}
                   </span>
@@ -235,9 +236,7 @@ export default async function ProductPage({
                 <div className="mt-3 flex flex-wrap gap-2">
                   {bestOffers.map((offer) => (
                     <a
-                      className={buttonVariants({
-                        variant: inStock ? "default" : "outline",
-                      })}
+                      className={buttonVariants()}
                       href={offer.url}
                       key={`${offer.pharmacy}-${offer.skuId}`}
                       rel="noreferrer"
@@ -280,7 +279,11 @@ export default async function ProductPage({
                         )}
                         key={`${offer.pharmacy}-${offer.skuId}`}
                       >
-                        <PharmacyLogo size="md" slug={offer.pharmacy} />
+                        <PharmacyLogo
+                          size="md"
+                          slug={offer.pharmacy}
+                          unavailable={!offer.available || offer.price == null}
+                        />
                         <div className="min-w-0 space-y-1">
                           <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-sm font-medium">
                             <span className="whitespace-nowrap" translate="no">
