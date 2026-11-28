@@ -7,6 +7,7 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group"
+import { MIN_QUERY_MESSAGE, QUERY_PATTERN } from "@/lib/catalog/refine"
 
 export function SearchInput({
   id,
@@ -28,8 +29,11 @@ export function SearchInput({
         id={id}
         name="q"
         onChange={(event) => setValue(event.target.value)}
+        // The browser holds the submit back, so nothing is searched.
+        pattern={QUERY_PATTERN}
         placeholder={placeholder}
         ref={inputRef}
+        title={MIN_QUERY_MESSAGE}
         type="search"
         value={value}
       />

@@ -11,7 +11,10 @@ import { LandingNav } from "@/components/landing-nav"
 import { Logo } from "@/components/logo"
 import { SearchInput } from "@/components/search-input"
 import { ThemeToggle } from "@/components/theme-toggle"
-import type { CatalogRefine } from "@/lib/catalog/refine"
+import {
+  DEFAULT_PAGE_SIZE,
+  type CatalogRefine,
+} from "@/lib/catalog/refine"
 
 export function SearchForm({
   query = "",
@@ -38,6 +41,9 @@ export function SearchForm({
       ) : null}
       {refine?.sort && refine.sort !== "preco" ? (
         <input name="ordem" type="hidden" value={refine.sort} />
+      ) : null}
+      {refine && refine.limit !== DEFAULT_PAGE_SIZE ? (
+        <input name="limite" type="hidden" value={refine.limit} />
       ) : null}
       {refine?.pharmacies.map((pharmacy) => (
         <input key={pharmacy} name="rede" type="hidden" value={pharmacy} />

@@ -1,4 +1,4 @@
-import { searchCompared } from "@/lib/db/catalog"
+import { searchCatalog } from "@/lib/db/catalog"
 import { PHARMACY_LABELS } from "@/lib/scrapers/types"
 
 const query = process.argv.slice(2).join(" ").trim()
@@ -8,7 +8,15 @@ if (!query) {
 }
 
 async function main() {
-  for (const group of await searchCompared(query)) {
+  const { groups, total } = await searchCatalog(query, {
+    sort: "preco",
+    pharmacies: [],
+    minPrice: null,
+    maxPrice: null,
+    limit: 48,
+  })
+  console.log(`${groups.length} de ${total} produtos (primeira página)`)
+  for (const group of groups) {
     console.log(`\n${group.name}`)
     console.log(
       `  ${group.brand ?? "sem marca"}${group.activeIngredient ? ` · ${group.activeIngredient}` : ""} · EAN ${group.ean ?? "—"}`
