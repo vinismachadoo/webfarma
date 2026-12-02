@@ -25,7 +25,7 @@ export type ViewMode = (typeof VIEW_MODES)[number]
 
 export const PAGE_SIZES = [24, 36, 48] as const
 export type PageSize = (typeof PAGE_SIZES)[number]
-export const DEFAULT_PAGE_SIZE: PageSize = 48
+export const DEFAULT_PAGE_SIZE: PageSize = 24
 
 export const MIN_QUERY_LENGTH = 3
 export const MIN_QUERY_MESSAGE = `Digite pelo menos ${MIN_QUERY_LENGTH} letras ou números`

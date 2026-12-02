@@ -132,9 +132,11 @@
     overscroll-behavior-y: none;
     }
 }
+/* Reveal with a clip instead of a dash: with non-scaling-stroke the dash is
+   measured on screen, so a stretched beam would stop short of its end. */
 @keyframes beam-draw {
-  from { stroke-dashoffset: 1; }
-  to { stroke-dashoffset: 0; }
+  from { clip-path: inset(-4px -4px 100% -4px); }
+  to { clip-path: inset(-4px); }
 }
 
 @keyframes beam-flow {
@@ -146,7 +148,6 @@
   fill: none;
   stroke: var(--border);
   stroke-width: 1.5;
-  stroke-dasharray: 1;
   /* Longhands only, so the delay-* utilities can still set animation-delay. */
   animation-name: beam-draw;
   animation-duration: 0.9s;

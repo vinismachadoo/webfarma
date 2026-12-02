@@ -1,11 +1,16 @@
 import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ChevronsLeftIcon,
+  ChevronsRightIcon,
+} from "lucide-react"
+import { cn } from "cn"
+import { buttonVariants } from "@/components/ui/button"
+import {
   Pagination,
   PaginationContent,
   PaginationEllipsis,
   PaginationItem,
-  PaginationLink,
-  PaginationNext,
-  PaginationPrevious,
 } from "@/components/ui/pagination"
 import { catalogSearchHref, type CatalogRefine } from "@/lib/catalog/refine"
 
@@ -24,6 +29,44 @@ function pageItems(page: number, pageCount: number) {
   })
 }
 
+/** A pagination button; without an href it stays in place, but disabled. */
+function PageButton({
+  href,
+  label,
+  active = false,
+  size = "default",
+  className,
+  children,
+}: {
+  href: string | null
+  label: string
+  active?: boolean
+  size?: "default" | "icon"
+  className?: string
+  children: React.ReactNode
+}) {
+  const classes = cn(
+    buttonVariants({ variant: active ? "outline" : "ghost", size }),
+    !href && "pointer-events-none opacity-50",
+    className
+  )
+
+  return href ? (
+    <a
+      aria-current={active ? "page" : undefined}
+      aria-label={label}
+      className={classes}
+      href={href}
+    >
+      {children}
+    </a>
+  ) : (
+    <span aria-disabled="true" aria-label={label} className={classes} role="link">
+      {children}
+    </span>
+  )
+}
+
 export function CatalogPagination({
   query,
   refine,
@@ -37,45 +80,68 @@ export function CatalogPagination({
 }) {
   if (pageCount <= 1) return null
   const href = (target: number) => catalogSearchHref(query, refine, target)
+  const previous = page > 1
+  const next = page < pageCount
+  // Small screens only have room for the four arrows and the current position.
+  const text = "hidden lg:inline"
 
   return (
     <Pagination aria-label="Paginação" className="pt-2">
       <PaginationContent>
-        {page > 1 ? (
-          <PaginationItem>
-            <PaginationPrevious
-              aria-label="Página anterior"
-              href={href(page - 1)}
-              text="Anterior"
-            />
-          </PaginationItem>
-        ) : null}
+        <PaginationItem>
+          <PageButton href={previous ? href(1) : null} label="Primeira página">
+            <ChevronsLeftIcon data-icon="inline-start" />
+            <span className={text}>Primeira</span>
+          </PageButton>
+        </PaginationItem>
+        <PaginationItem>
+          <PageButton
+            href={previous ? href(page - 1) : null}
+            label="Página anterior"
+          >
+            <ChevronLeftIcon data-icon="inline-start" />
+            <span className={text}>Anterior</span>
+          </PageButton>
+        </PaginationItem>
+        <PaginationItem className="px-2 text-sm tabular-nums sm:hidden">
+          {page} de {pageCount}
+        </PaginationItem>
         {pageItems(page, pageCount).map((item, index) =>
           item === null ? (
-            <PaginationItem key={`gap-${index}`}>
+            <PaginationItem className="hidden sm:block" key={`gap-${index}`}>
               <PaginationEllipsis />
             </PaginationItem>
           ) : (
-            <PaginationItem key={item}>
-              <PaginationLink
-                aria-label={`Página ${item}`}
+            <PaginationItem className="hidden sm:block" key={item}>
+              <PageButton
+                active={item === page}
+                className="min-w-8"
                 href={href(item)}
-                isActive={item === page}
+                label={`Página ${item}`}
               >
                 {item}
-              </PaginationLink>
+              </PageButton>
             </PaginationItem>
           )
         )}
-        {page < pageCount ? (
-          <PaginationItem>
-            <PaginationNext
-              aria-label="Próxima página"
-              href={href(page + 1)}
-              text="Próxima"
-            />
-          </PaginationItem>
-        ) : null}
+        <PaginationItem>
+          <PageButton
+            href={next ? href(page + 1) : null}
+            label="Próxima página"
+          >
+            <span className={text}>Próxima</span>
+            <ChevronRightIcon data-icon="inline-end" />
+          </PageButton>
+        </PaginationItem>
+        <PaginationItem>
+          <PageButton
+            href={next ? href(pageCount) : null}
+            label="Última página"
+          >
+            <span className={text}>Última</span>
+            <ChevronsRightIcon data-icon="inline-end" />
+          </PageButton>
+        </PaginationItem>
       </PaginationContent>
     </Pagination>
   )

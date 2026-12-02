@@ -116,7 +116,6 @@ function Beams() {
             <path
               className={cn("beam", source.draw)}
               d={d}
-              pathLength={1}
               vectorEffect="non-scaling-stroke"
             />
             <path
