@@ -237,6 +237,8 @@ export default async function ProductPage({
                   {bestOffers.map((offer) => (
                     <a
                       className={buttonVariants()}
+                      data-ml-goal="store_click"
+                      data-ml-goal-pharmacy={offer.pharmacy}
                       href={offer.url}
                       key={`${offer.pharmacy}-${offer.skuId}`}
                       rel="noreferrer"
@@ -335,6 +337,8 @@ export default async function ProductPage({
                             }),
                             "col-span-2 flex w-fit justify-self-end lg:col-span-1"
                           )}
+                          data-ml-goal="store_click"
+                          data-ml-goal-pharmacy={offer.pharmacy}
                           href={offer.url}
                           rel="noreferrer"
                           target="_blank"

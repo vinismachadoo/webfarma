@@ -15,6 +15,7 @@ import {
 } from "@/components/landing-numbers"
 import { LiveCatalog } from "@/components/live-catalog"
 import { CatalogPagination } from "@/components/catalog-pagination"
+import { PageSizeSelect } from "@/components/page-size-select"
 import { MobileFilters } from "@/components/mobile-filters"
 import { AppShell } from "@/components/app-shell"
 import { SidebarContent, SidebarGroup } from "@/components/ui/sidebar"
@@ -251,6 +252,7 @@ async function SearchResults({
           <MobileFilters>
             <FiltersBody query={query} refine={refine} search={search} />
           </MobileFilters>
+          <PageSizeSelect query={query} refine={refine} />
           <ViewToggle page={search.page} query={query} refine={refine} />
         </div>
       </div>

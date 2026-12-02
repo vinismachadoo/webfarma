@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next"
 import { Geist_Mono, Inter } from "next/font/google"
+import Script from "next/script"
 
 import "./globals.css"
 import { DevTools } from "@/components/dev-tools"
@@ -66,6 +67,12 @@ export default function RootLayout({
             {children}
           </ThemeProvider>
         </TooltipProvider>
+        <Script
+          data-website-id="2b5n334t515n322o"
+          defer
+          src="https://minilytics.vinismachadoo.workers.dev/js/script.js"
+          strategy="afterInteractive"
+        />
       </body>
     </html>
   )
