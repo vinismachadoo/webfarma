@@ -2,8 +2,8 @@ import type { MetadataRoute } from "next"
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "Farmadiff",
-    short_name: "Farmadiff",
+    name: "WebFarma",
+    short_name: "WebFarma",
     description: "Compare preços de farmácia antes de comprar",
     lang: "pt-BR",
     start_url: "/",

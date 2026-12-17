@@ -159,7 +159,7 @@ const card = "rounded-2xl bg-card p-5 ring-1 ring-foreground/10"
 
 const FAQ = [
   {
-    q: "O Farmadiff vende os produtos?",
+    q: "O WebFarma vende os produtos?",
     a: "Não. Ele só compara. Ao clicar em “Comprar” você vai direto para a página do produto na farmácia, onde a compra é feita.",
   },
   {
@@ -255,7 +255,7 @@ export function Landing({ numbers }: { numbers: React.ReactNode }) {
                 rise
               )}
             >
-              Busque um remédio, fralda ou item de higiene. O Farmadiff mostra o
+              Busque um remédio, fralda ou item de higiene. O WebFarma mostra o
               mesmo produto em todas as farmácias, com o menor preço.
             </p>
 
@@ -500,7 +500,7 @@ export function Landing({ numbers }: { numbers: React.ReactNode }) {
 
       <footer className="border-t px-6 py-8 text-center text-xs leading-relaxed text-muted-foreground">
         <p>
-          Farmadiff compara preços publicados por Pague Menos, Venancio,
+          WebFarma compara preços publicados por Pague Menos, Venancio,
           Pacheco, São Paulo, Indiana e Drogasmil. Os preços podem mudar na
           loja; confira antes de comprar.
         </p>

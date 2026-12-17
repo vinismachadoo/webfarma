@@ -12,9 +12,10 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans" })
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://webfarma.app"),
   title: {
-    default: "Farmadiff",
-    template: "%s · Farmadiff",
+    default: "WebFarma",
+    template: "%s · WebFarma",
   },
   description:
     "Compare preços de farmácia e compre pelo menor valor nas redes Pague Menos, Venancio, Pacheco, São Paulo, Indiana e Drogasmil.",
@@ -25,7 +26,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Farmadiff",
+    title: "WebFarma",
   },
 }
 
