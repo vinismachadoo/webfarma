@@ -306,7 +306,7 @@ export class VtexCatalogClient {
             Accept: "application/json",
             Referer: `${this.store.baseUrl}/`,
             "User-Agent":
-              "Mozilla/5.0 (compatible; WebFarmaCatalog/0.1; +https://webfarma.app)",
+              "Mozilla/5.0 (compatible; WebFarmaCatalog/0.1; +https://webfarmaapp.vercel.app)",
           },
           signal: AbortSignal.timeout(60_000),
         })
