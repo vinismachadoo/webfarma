@@ -12,7 +12,7 @@ import { TooltipProvider } from "@/components/ui/tooltip"
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans" })
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://webfarma.app"),
+  metadataBase: new URL("https://webfarmaapp.vercel.app"),
   title: {
     default: "WebFarma",
     template: "%s · WebFarma",
