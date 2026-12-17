@@ -100,7 +100,7 @@ export function SiteHeader({
           href="/"
         >
           <Logo />
-          Farmadiff
+          WebFarma
         </Link>
 
         {links ? (

@@ -43,7 +43,7 @@ export function PwaInstallPrompt() {
       description="Compare preços de farmácia antes de comprar"
       icon="/favicon-96x96.png"
       manifestUrl="/manifest.webmanifest"
-      name="Farmadiff"
+      name="WebFarma"
       ref={ref}
       use-local-storage="true"
     />

@@ -14,7 +14,7 @@ import { Separator } from "@/components/ui/separator"
 
 export const metadata: Metadata = {
   title: "Guia de instalação",
-  description: "Veja como instalar o app do Farmadiff no iOS e no Android",
+  description: "Veja como instalar o app do WebFarma no iOS e no Android",
 }
 
 export default function InstallGuidePage() {
@@ -25,7 +25,7 @@ export default function InstallGuidePage() {
           <CardHeader>
             <CardTitle>Guia de instalação do app</CardTitle>
             <CardDescription>
-              Veja como instalar o Farmadiff no seu celular iOS ou Android
+              Veja como instalar o WebFarma no seu celular iOS ou Android
             </CardDescription>
           </CardHeader>
 
