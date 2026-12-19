@@ -96,3 +96,63 @@ scrape during the task can break the lock without a code change.
    Note: the first visit to a product photo still waits for the image
    optimizer to fetch it from VTEX (seen once as LCP 2.7 s, score 96); later
    visits are cached.
+6. **Kept** accessible name for the install dialog's close button
+   (`components/pwa-install-prompt.tsx`). Not a speed fix: with the product
+   page ready sooner, the `@khmyznikov/pwa-install` dialog now opened during
+   the desktop audit every time, and its icon-only close button (in the
+   library's shadow DOM, no option to name it) took product desktop
+   Accessibility from 100 to 95. The button gets `aria-label="Fechar"` once
+   the element has rendered. Product desktop Accessibility back to 100; home
+   desktop 91→96 and busca desktop 87→92, where the same button already
+   failed at baseline. Performance unchanged.
+
+## Summary
+
+Final state: commit after 97f2faa (this entry). Every page is 100 on mobile
+and desktop (`./lh.sh` median of 3), the design lock (6 screenshots) and the
+interaction tests (9) pass, and no other category dropped.
+
+| Page    | Mobile before → after | Desktop before → after |
+| ------- | --------------------- | ---------------------- |
+| home    | 88 → 100              | 100 → 100              |
+| busca   | 82 → 100              | 100 → 100              |
+| produto | 97 → 100              | 100 → 100              |
+
+Other categories, full report (Accessibility / Best Practices / SEO):
+
+| Page    | Mobile before | Mobile after | Desktop before | Desktop after |
+| ------- | ------------- | ------------ | -------------- | ------------- |
+| home    | 100/100/100   | 100/100/100  | 91/100/100     | 96/100/100    |
+| busca   | 100/100/100   | 100/100/100  | 87/100/100     | 92/100/100    |
+| produto | 100/100/91    | 100/100/91   | 100/100/91     | 100/100/100   |
+
+Kept fixes: 2 (home count in the first HTML, +12 mobile), 3 (search results in
+the first HTML, +17), 4 (histogram on demand, +1 and steadier TBT), 5 (product
+page in the first HTML, +3), 6 (accessibility only). Reverted: 1
+(`inlineCss`).
+
+The common thread: each page's LCP element sat inside a Suspense boundary
+(`<Suspense>` or `loading.tsx`), so it painted only after the streamed swap and
+Lighthouse charged it with all the JavaScript that loaded first. The fix moves
+the data before the first byte. Where those fallbacks showed during client
+navigations (filters, sort, page size, opening a product), the same loading
+UI now comes from a transition in `components/catalog-navigation.tsx`.
+
+Masked in the design lock: nothing.
+
+Open items, none blocking the goal:
+
+- TTFB now includes the page's database query (home counts ~100 ms, search
+  ~100–300 ms locally). When the database is slow, the page stays blank
+  longer instead of showing the skeleton: one local busca run hit 1.8–4.4 s
+  TTFB and scored 93–97, and the next was back to 100.
+- First visit to a product photo waits for the image optimizer to fetch it
+  from VTEX (seen once: LCP 2.7 s, score 96).
+- The design lock shows live data; a scrape that changes prices or counts
+  breaks it without a code change. Re-record the baseline after one.
+- Pre-existing, not touched: desktop nav link contrast 4.34 on home, price
+  chart `aria-hidden` with focusable content and unlabelled slider inputs on
+  busca, `meta-description` on mobile produto, `npm run lint` crashing inside
+  eslint-plugin-react under ESLint 10.
+- Production numbers (PageSpeed, `strategy=mobile` and `desktop`) still to
+  run after deploy.
