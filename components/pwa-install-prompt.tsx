@@ -4,22 +4,6 @@ import type { PWAInstallElement } from "@khmyznikov/pwa-install"
 import "@khmyznikov/pwa-install"
 import { useLayoutEffect, useRef } from "react"
 
-const INSTALL_AVAILABLE = "pwa-install-available-event"
-
-// Same storage key the web component uses when the user dismisses the dialog.
-const PWA_HIDE_INSTALL_KEY = "pwa-hide-install"
-
-function readHideInstallPreference() {
-  try {
-    return (
-      window.sessionStorage.getItem(PWA_HIDE_INSTALL_KEY) === "true" ||
-      window.localStorage.getItem(PWA_HIDE_INSTALL_KEY) === "true"
-    )
-  } catch {
-    return false
-  }
-}
-
 function labelClose(el: HTMLElement) {
   el.shadowRoot
     ?.querySelectorAll("button.close:not([aria-label])")
@@ -44,21 +28,16 @@ export function PwaInstallPrompt() {
     customElements
       .whenDefined("pwa-install")
       .then(() => el.updateComplete)
-      .then(watchClose)
+      .then(() => {
+        if (!el.shadowRoot) return
+        labelClose(el)
+        observer.observe(el.shadowRoot, { childList: true, subtree: true })
+        // The visitor asked for the install guide, so open the dialog even if
+        // they dismissed it before. It only renders where installing is possible.
+        el.showDialog()
+      })
 
-    // showDialog() resets the library's "hide" flag, so never call it after a dismiss.
-    const openWhenReady = () => {
-      watchClose()
-      if (el.isUnderStandaloneMode) return
-      if (readHideInstallPreference()) return
-      el.showDialog()
-    }
-
-    el.addEventListener(INSTALL_AVAILABLE, openWhenReady)
-    return () => {
-      observer.disconnect()
-      el.removeEventListener(INSTALL_AVAILABLE, openWhenReady)
-    }
+    return () => observer.disconnect()
   }, [])
 
   return (

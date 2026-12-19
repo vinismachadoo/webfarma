@@ -4,7 +4,6 @@ import Script from "next/script"
 
 import "./globals.css"
 import { DevTools } from "@/components/dev-tools"
-import { PwaInstallPrompt } from "@/components/pwa-install-prompt"
 import { ThemeProvider } from "@/components/theme-provider"
 import { cn } from "cn"
 import { TooltipProvider } from "@/components/ui/tooltip"
@@ -61,7 +60,6 @@ export default function RootLayout({
       <body>
         <TooltipProvider>
           <ThemeProvider>
-            <PwaInstallPrompt />
             <DevTools />
             {children}
           </ThemeProvider>

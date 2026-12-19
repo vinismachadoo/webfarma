@@ -147,3 +147,37 @@ test("opening a product from the results shows the product skeleton", async ({
     )
     .toMatch(/skeleton>product$/)
 })
+
+test.describe("install dialog", () => {
+  // iOS is the one platform whose dialog needs no browser install event.
+  test.use({
+    userAgent:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+  })
+
+  test("opens only on the install guide, even after a dismiss", async ({
+    page,
+  }) => {
+    // The library also needs more than two touch points to call it an iPhone.
+    await page.addInitScript(() =>
+      Object.defineProperty(navigator, "maxTouchPoints", { get: () => 5 })
+    )
+    const close = page.locator("pwa-install button.close")
+
+    await page.goto("/")
+    await expect(page.locator("pwa-install")).toHaveCount(0)
+
+    await page.getByRole("link", { name: "Veja como instalar o app" }).click()
+    await expect(page).toHaveURL(/guia-de-instalacao/)
+    await expect(close).toBeVisible()
+    await expect(close).toHaveAttribute("aria-label", "Fechar")
+
+    // The iOS sheet closes by fading out, which toBeHidden() does not catch.
+    const dialog = page.locator("pwa-install .install-dialog")
+    await expect(dialog).toHaveCSS("opacity", "1")
+    await close.click()
+    await expect(dialog).toHaveCSS("opacity", "0")
+    await page.reload()
+    await expect(dialog).toHaveCSS("opacity", "1")
+  })
+})

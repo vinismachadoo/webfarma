@@ -1,6 +1,7 @@
 import type { Metadata } from "next"
 import { Plus, SquareArrowRightExit, SquarePlus } from "lucide-react"
 import { AppShell } from "@/components/app-shell"
+import { PwaInstallPrompt } from "@/components/pwa-install-prompt"
 import { SiteHeader } from "@/components/site-header"
 import {
   Card,
@@ -78,6 +79,7 @@ export default function InstallGuidePage() {
           </CardContent>
         </Card>
       </div>
+      <PwaInstallPrompt />
     </AppShell>
   )
 }
