@@ -31,7 +31,8 @@ export function ProductGallery({
           alt={alt}
           className={cn("object-contain p-4", unavailable && "opacity-60 grayscale")}
           fill
-          priority
+          fetchPriority="high"
+          loading="eager"
           sizes="(min-width: 1024px) 480px, 100vw"
           src={current}
         />

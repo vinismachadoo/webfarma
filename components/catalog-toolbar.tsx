@@ -1,6 +1,7 @@
 "use client"
 
 import { useId } from "react"
+import dynamic from "next/dynamic"
 import { useRouter } from "next/navigation"
 import { LayoutGridIcon, ListIcon } from "lucide-react"
 import { cn } from "cn"
@@ -9,7 +10,6 @@ import { buttonVariants } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
-import { PriceFilter } from "@/components/price-filter"
 import {
   SORT_LABELS,
   SORT_ORDERS,
@@ -19,6 +19,11 @@ import {
 } from "@/lib/catalog/refine"
 import { PHARMACY_LIST } from "@/lib/pharmacies"
 import type { PharmacySlug } from "@/lib/scrapers/types"
+
+// Pulls in recharts, which only the search results need.
+const PriceFilter = dynamic(() =>
+  import("@/components/price-filter").then((mod) => mod.PriceFilter)
+)
 
 export function CatalogToolbar({
   query,
