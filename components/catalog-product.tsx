@@ -1,6 +1,7 @@
 import Image from "next/image"
 import Link from "next/link"
 import { ArrowDownIcon } from "lucide-react"
+import { useOpenProduct } from "@/components/catalog-navigation"
 import { PharmacyLogo } from "@/components/pharmacy-logo"
 import {
   cheapestOffer,
@@ -32,6 +33,8 @@ export function CatalogProduct({
   const discount = best ? discountPercent(best) : null
   const hasListPrice =
     best?.listPrice != null && best.price != null && best.listPrice > best.price
+  const openProduct = useOpenProduct()
+  const href = productHref(group.key)
 
   return (
     <Link
@@ -43,7 +46,13 @@ export function CatalogProduct({
             ? "items-center md:flex-col md:items-stretch"
             : "items-center"
       )}
-      href={productHref(group.key)}
+      href={href}
+      onNavigate={(event) => {
+        // Let the catalog show the product skeleton while the page loads.
+        if (!openProduct) return
+        event.preventDefault()
+        openProduct(href)
+      }}
     >
       <div
         className={cn(

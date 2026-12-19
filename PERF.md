@@ -83,3 +83,16 @@ scrape during the task can break the lock without a code change.
    had the bars (the chart needs its measured width), so first paint is
    unchanged; on mobile the chart loads when the filter drawer opens.
    Interaction tests cover the chart in the desktop sidebar and in the drawer.
+5. **Kept** product page rendered in the first HTML (removed
+   `app/produto/[key]/loading.tsx`): produto mobile 97→100 (all three runs
+   100), desktop 100. FCP/LCP 1.2 s/1.8–2.8 s → 0.8 s/1.7 s. The loading file
+   wrapped the page in Suspense, so the shell was the skeleton and the photo
+   streamed in later. Opening a product from the results still shows the same
+   skeleton: the card's `Link` hands the navigation to `CatalogNavigation`
+   (`onNavigate`, then `router.push` in a transition) and the skeleton
+   (`components/product-skeleton.tsx`, moved unchanged) renders while it is
+   pending. Checked against the old build: the skeleton showed on 4/4 clicks
+   before and after. Busca re-measured at 100/100/100 after a 99 run.
+   Note: the first visit to a product photo still waits for the image
+   optimizer to fetch it from VTEX (seen once as LCP 2.7 s, score 96); later
+   visits are cached.

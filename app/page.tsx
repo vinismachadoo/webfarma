@@ -15,6 +15,7 @@ import { CatalogPagination } from "@/components/catalog-pagination"
 import { PageSizeSelect } from "@/components/page-size-select"
 import { MobileFilters } from "@/components/mobile-filters"
 import { AppShell } from "@/components/app-shell"
+import { ProductSkeleton } from "@/components/product-skeleton"
 import {
   CatalogNavigation,
   CatalogPending,
@@ -323,7 +324,7 @@ export default async function Page({
   ) : undefined
 
   return (
-    <CatalogNavigation>
+    <CatalogNavigation productFallback={<ProductSkeleton />}>
       <AppShell
         header={
           <SiteHeader

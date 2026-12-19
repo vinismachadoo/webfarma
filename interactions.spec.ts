@@ -114,3 +114,36 @@ test("product page buy link and gallery", async ({ page }) => {
     await expect(thumbs.nth(1)).toHaveAttribute("aria-pressed", "true")
   }
 })
+
+test("opening a product from the results shows the product skeleton", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto("/?q=Novalgina")
+  await page.evaluate(() => {
+    const seen: string[] = []
+    ;(window as unknown as { __states: string[] }).__states = seen
+    new MutationObserver(() => {
+      const text = document.body.innerText
+      const tag = text.includes("Buscando preços")
+        ? "skeleton"
+        : text.includes("Detalhes do produto")
+          ? "product"
+          : "results"
+      if (seen[seen.length - 1] !== tag) seen.push(tag)
+    }).observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    })
+  })
+  await page.locator("a[href^='/produto/']").first().click()
+  await expect(page).toHaveURL(/\/produto\//)
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (window as unknown as { __states: string[] }).__states.join(">")
+      )
+    )
+    .toMatch(/skeleton>product$/)
+})
