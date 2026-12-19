@@ -9,15 +9,17 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb"
 import { LANDING_LINKS, Landing } from "@/components/landing"
-import {
-  LandingNumbers,
-  LandingNumbersSkeleton,
-} from "@/components/landing-numbers"
+import { LandingNumbers } from "@/components/landing-numbers"
 import { LiveCatalog } from "@/components/live-catalog"
 import { CatalogPagination } from "@/components/catalog-pagination"
 import { PageSizeSelect } from "@/components/page-size-select"
 import { MobileFilters } from "@/components/mobile-filters"
 import { AppShell } from "@/components/app-shell"
+import { ProductSkeleton } from "@/components/product-skeleton"
+import {
+  CatalogNavigation,
+  CatalogPending,
+} from "@/components/catalog-navigation"
 import { SidebarContent, SidebarGroup } from "@/components/ui/sidebar"
 import { MobileSearch, SiteHeader } from "@/components/site-header"
 import {
@@ -73,7 +75,11 @@ function firstParam(value: string | string[] | undefined) {
 // Shared by the sidebar and the results so a search hits the database once per
 // request. `cache` compares arguments by identity, hence the single string.
 const getSearchByKey = cache((key: string) => {
-  const [query, refine, page] = JSON.parse(key) as [string, CatalogRefine, number]
+  const [query, refine, page] = JSON.parse(key) as [
+    string,
+    CatalogRefine,
+    number,
+  ]
   return searchCatalog(query, refine, page)
 })
 const getSearch = (query: string, refine: CatalogRefine, page: number) =>
@@ -318,55 +324,55 @@ export default async function Page({
   ) : undefined
 
   return (
-    <AppShell
-      header={
-        <SiteHeader
-          links={query ? undefined : LANDING_LINKS}
-          query={query}
-          refine={refine}
-        />
-      }
-      sidebar={sidebar}
-    >
-      <a
-        className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:ring-3 focus:ring-ring/50"
-        href={query ? "#catalogo" : "#topo"}
+    <CatalogNavigation productFallback={<ProductSkeleton />}>
+      <AppShell
+        header={
+          <SiteHeader
+            links={query ? undefined : LANDING_LINKS}
+            query={query}
+            refine={refine}
+          />
+        }
+        sidebar={sidebar}
       >
-        {query ? "Ir para o catálogo" : "Ir para o início"}
-      </a>
-      {!query ? (
-        <Landing
-          numbers={
-            <Suspense fallback={<LandingNumbersSkeleton />}>
-              <LandingNumbers />
-            </Suspense>
-          }
-        />
-      ) : (
-        <div className="w-full px-4 py-6 sm:px-6">
-          <div className="min-w-0 scroll-mt-20 space-y-4" id="catalogo">
-            <MobileSearch query={query} refine={refine} />
-            {searchable ? (
-              <Suspense
-                fallback={<SearchingState />}
-                key={catalogSearchHref(query, refine, page)}
-              >
-                <SearchResults page={page} query={query} refine={refine} />
-              </Suspense>
-            ) : (
-              // Only reachable by editing the URL or following an old link.
-              <Empty className="border border-dashed">
-                <EmptyHeader>
-                  <EmptyTitle>{MIN_QUERY_MESSAGE}</EmptyTitle>
-                </EmptyHeader>
-                <EmptyContent>
-                  <SuggestedSearches />
-                </EmptyContent>
-              </Empty>
-            )}
+        <a
+          className="sr-only focus:not-sr-only focus:absolute focus:top-4 focus:left-4 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:ring-3 focus:ring-ring/50"
+          href={query ? "#catalogo" : "#topo"}
+        >
+          {query ? "Ir para o catálogo" : "Ir para o início"}
+        </a>
+        {!query ? (
+          <Landing
+            // Outside Suspense: the offer count is the LCP element, so it must
+            // arrive in the first HTML instead of a streamed swap.
+            numbers={<LandingNumbers />}
+          />
+        ) : (
+          <div className="w-full px-4 py-6 sm:px-6">
+            <div className="min-w-0 scroll-mt-20 space-y-4" id="catalogo">
+              <MobileSearch query={query} refine={refine} />
+              {searchable ? (
+                // Outside Suspense: the first product card is the LCP element,
+                // so the results must arrive in the first HTML. Filter changes
+                // show the searching state through CatalogNavigation instead.
+                <CatalogPending fallback={<SearchingState />}>
+                  <SearchResults page={page} query={query} refine={refine} />
+                </CatalogPending>
+              ) : (
+                // Only reachable by editing the URL or following an old link.
+                <Empty className="border border-dashed">
+                  <EmptyHeader>
+                    <EmptyTitle>{MIN_QUERY_MESSAGE}</EmptyTitle>
+                  </EmptyHeader>
+                  <EmptyContent>
+                    <SuggestedSearches />
+                  </EmptyContent>
+                </Empty>
+              )}
+            </div>
           </div>
-        </div>
-      )}
-    </AppShell>
+        )}
+      </AppShell>
+    </CatalogNavigation>
   )
 }

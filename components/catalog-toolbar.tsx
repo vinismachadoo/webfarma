@@ -1,15 +1,15 @@
 "use client"
 
 import { useId } from "react"
-import { useRouter } from "next/navigation"
+import dynamic from "next/dynamic"
 import { LayoutGridIcon, ListIcon } from "lucide-react"
 import { cn } from "cn"
+import { useCatalogPush } from "@/components/catalog-navigation"
 import { PharmacyLogo } from "@/components/pharmacy-logo"
 import { buttonVariants } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Label } from "@/components/ui/label"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group"
-import { PriceFilter } from "@/components/price-filter"
 import {
   SORT_LABELS,
   SORT_ORDERS,
@@ -19,6 +19,11 @@ import {
 } from "@/lib/catalog/refine"
 import { PHARMACY_LIST } from "@/lib/pharmacies"
 import type { PharmacySlug } from "@/lib/scrapers/types"
+
+// Pulls in recharts, which only the search results need.
+const PriceFilter = dynamic(() =>
+  import("@/components/price-filter").then((mod) => mod.PriceFilter)
+)
 
 export function CatalogToolbar({
   query,
@@ -31,14 +36,14 @@ export function CatalogToolbar({
   bounds: { min: number; max: number } | null
   bins: PriceBin[]
 }) {
-  const router = useRouter()
+  const navigate = useCatalogPush()
   const uid = useId()
   const checkedPharmacies = refine.pharmacies.length
     ? refine.pharmacies
     : PHARMACY_LIST.map((pharmacy) => pharmacy.slug)
 
   function push(next: CatalogRefine) {
-    router.push(catalogSearchHref(query, next))
+    navigate(catalogSearchHref(query, next))
   }
 
   function togglePharmacy(slug: PharmacySlug, checked: boolean) {

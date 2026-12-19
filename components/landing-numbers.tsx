@@ -1,7 +1,6 @@
 import { PharmacyLogo } from "@/components/pharmacy-logo"
-import { Skeleton } from "@/components/ui/skeleton"
 import { countOffers, countOffersByPharmacy } from "@/lib/db/catalog"
-import { PHARMACIES, PHARMACY_LIST } from "@/lib/pharmacies"
+import { PHARMACIES } from "@/lib/pharmacies"
 
 const sectionClass = "border-y bg-card/50 px-4 py-8 sm:px-6"
 const innerClass =
@@ -32,32 +31,6 @@ export async function LandingNumbers() {
               <span className="text-sm font-medium tabular-nums">
                 {row.count.toLocaleString("pt-BR")}
               </span>
-            </li>
-          ))}
-        </ul>
-      </div>
-    </section>
-  )
-}
-
-export function LandingNumbersSkeleton() {
-  return (
-    <section
-      aria-busy="true"
-      aria-label="Carregando catálogo em números"
-      className={sectionClass}
-    >
-      <div className={innerClass}>
-        <div className="flex flex-col items-center gap-2">
-          <Skeleton className="h-9 w-32" />
-          <Skeleton className="h-4 w-36" />
-        </div>
-        <ul className="flex w-full flex-col gap-2">
-          {PHARMACY_LIST.map((pharmacy) => (
-            <li className="flex items-center gap-3" key={pharmacy.slug}>
-              <Skeleton className="size-7" />
-              <Skeleton className="h-4 flex-1" />
-              <Skeleton className="h-4 w-12" />
             </li>
           ))}
         </ul>

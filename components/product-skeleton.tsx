@@ -3,7 +3,11 @@ import { MobileSearch, SiteHeader } from "@/components/site-header"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Spinner } from "@/components/ui/spinner"
 
-export default function ProductLoading() {
+/**
+ * Product page skeleton, shown while a product opens from the search results
+ * (see CatalogNavigation). The product page itself renders in the first HTML.
+ */
+export function ProductSkeleton() {
   return (
     <AppShell header={<SiteHeader />}>
       <div

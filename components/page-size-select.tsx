@@ -1,6 +1,6 @@
 "use client"
 
-import { useRouter } from "next/navigation"
+import { useCatalogPush } from "@/components/catalog-navigation"
 import {
   Select,
   SelectContent,
@@ -25,7 +25,7 @@ export function PageSizeSelect({
   query: string
   refine: CatalogRefine
 }) {
-  const router = useRouter()
+  const navigate = useCatalogPush()
 
   return (
     <div className="flex items-center gap-2 text-sm text-muted-foreground">
@@ -34,7 +34,7 @@ export function PageSizeSelect({
         onValueChange={(limit) => {
           if (limit === null) return
           // No page in the href: a new size starts over from page 1.
-          router.push(catalogSearchHref(query, { ...refine, limit }))
+          navigate(catalogSearchHref(query, { ...refine, limit }))
         }}
         value={refine.limit}
       >

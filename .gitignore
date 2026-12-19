@@ -45,3 +45,8 @@ pnpm-debug.log*
 next-env.d.ts
 .neon
 .mcp.json
+
+# lighthouse / playwright
+/.lh
+/test-results
+/playwright-report
