@@ -75,3 +75,11 @@ scrape during the task can break the lock without a code change.
    searching state until the new results arrive, every time. New
    `interactions.spec.ts` covers search, filters, sort, page size, view toggle,
    pagination, mobile filter drawer and the product page; design lock green.
+4. **Kept** price histogram (recharts) loaded only once it is on screen
+   (`components/price-histogram.tsx`, `next/dynamic` with `ssr: false` behind
+   a `ResizeObserver`): busca mobile 99→100 (all three runs 100), desktop 100.
+   TBT 70–150 ms → 30–70 ms. The 124 ms recharts task ran on mobile for the
+   sidebar copy of the filter, which is hidden there. The server HTML never
+   had the bars (the chart needs its measured width), so first paint is
+   unchanged; on mobile the chart loads when the filter drawer opens.
+   Interaction tests cover the chart in the desktop sidebar and in the drawer.

@@ -92,6 +92,16 @@ test("mobile filter drawer opens", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: "Ver resultados" })
   ).toBeVisible()
+  // The price histogram loads once the drawer shows it.
+  await expect(
+    page.getByRole("dialog").locator(".recharts-bar-rectangle").first()
+  ).toBeVisible()
+})
+
+test("desktop sidebar shows the price histogram", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto("/?q=Novalgina")
+  await expect(page.locator(".recharts-bar-rectangle").first()).toBeVisible()
 })
 
 test("product page buy link and gallery", async ({ page }) => {

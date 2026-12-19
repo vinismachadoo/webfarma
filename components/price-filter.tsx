@@ -1,11 +1,10 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
+import dynamic from "next/dynamic"
 import { MinusIcon, PlusIcon } from "lucide-react"
-import { Bar, BarChart, Cell, XAxis, YAxis } from "recharts"
 import { Button } from "@/components/ui/button"
 import { ButtonGroup } from "@/components/ui/button-group"
-import { ChartContainer, type ChartConfig } from "@/components/ui/chart"
 import {
   InputGroup,
   InputGroupAddon,
@@ -14,11 +13,38 @@ import {
 import { Label } from "@/components/ui/label"
 import { Slider } from "@/components/ui/slider"
 import type { PriceBin } from "@/lib/catalog/refine"
-import { cn } from "cn"
 
-const chartConfig = {
-  amount: { label: "Produtos", color: "var(--primary)" },
-} satisfies ChartConfig
+// recharts draws only on the client anyway (the chart needs its measured
+// width), so load it once the chart is on screen. On mobile the sidebar copy of
+// this filter is hidden, and recharts then waits for the filter drawer.
+const PriceHistogram = dynamic(
+  () => import("@/components/price-histogram").then((mod) => mod.PriceHistogram),
+  { ssr: false }
+)
+
+function HistogramSlot(props: React.ComponentProps<typeof PriceHistogram>) {
+  const ref = useRef<HTMLDivElement>(null)
+  const [visible, setVisible] = useState(false)
+
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry.contentRect.width > 0) {
+        setVisible(true)
+        observer.disconnect()
+      }
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  return (
+    <div className="h-20 w-full" ref={ref}>
+      {visible ? <PriceHistogram {...props} /> : null}
+    </div>
+  )
+}
 
 export function PriceFilter({
   bins,
@@ -54,24 +80,7 @@ export function PriceFilter({
       <div className="flex flex-col gap-2">
         <Label className="text-xs">Faixa de preço</Label>
         {bins.length > 0 ? (
-          <ChartContainer
-            aria-hidden
-            className="aspect-auto h-20 w-full"
-            config={chartConfig}
-          >
-            <BarChart data={bins} margin={{ top: 0, right: 0, bottom: 0, left: 0 }}>
-              <XAxis dataKey="start" hide />
-              <YAxis dataKey="amount" hide />
-              <Bar dataKey="amount" fill="var(--color-amount)" radius={2}>
-                {bins.map((bin) => (
-                  <Cell
-                    className={cn(inRange(bin) ? "opacity-100" : "opacity-15")}
-                    key={bin.start}
-                  />
-                ))}
-              </Bar>
-            </BarChart>
-          </ChartContainer>
+          <HistogramSlot bins={bins} inRange={inRange} />
         ) : null}
         <Slider
           aria-label="Faixa de preço"
