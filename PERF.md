@@ -1,0 +1,63 @@
+# Lighthouse Performance log
+
+Goal: Performance 100 on mobile and desktop (median of 3 runs), with no visual
+change (design lock: `design-lock.spec.ts`) and no drop in the other categories.
+
+Measured against `next build && next start` on localhost:4123 (Lighthouse
+13, simulated throttling). Pages: `/`, `/?q=Novalgina`,
+`/produto/07891058015787`.
+
+## Baseline (commit 8f45bf0)
+
+Starting point already includes the earlier fixes from 4da2da5 (lazy price
+filter, `manifest-url`, zoom allowed, darker primary red, eager product image).
+
+Full report, one run per page:
+
+| Page    | Performance | Accessibility | Best Practices | SEO |
+| ------- | ----------- | ------------- | -------------- | --- |
+| home    | 88          | 100           | 100            | 100 |
+| busca   | 79          | 100           | 100            | 100 |
+| produto | 96          | 100           | 100            | 91  |
+
+`./lh.sh` medians (performance only):
+
+| Page    | Mobile | Desktop | Mobile FCP / LCP |
+| ------- | ------ | ------- | ---------------- |
+| home    | 88     | 100     | 1.2 s / 3.9 s    |
+| busca   | 82     | 100     | 1.2 s / 4.9 s    |
+| produto | 97     | 100     | 1.2 s / 1.8 s    |
+
+Top mobile items: render-blocking CSS (33 KB, ~450 ms on FCP/LCP) on every
+page; on home and busca the LCP element (offer count, first product card) is
+inside a `<Suspense>` boundary, so it paints only after the streamed swap and
+Lighthouse counts every JS chunk on its path.
+
+Design lock: 6 screenshots (3 pages × 390/1440), stable across two runs,
+nothing masked. The pages show live database data (prices, offer counts): a
+scrape during the task can break the lock without a code change.
+
+## Stack notes
+
+- Next.js 16.3.4 (Turbopack build), React 19.2.8, Tailwind 4, hosted on Vercel.
+- `node_modules/next/dist/docs/01-app/02-guides/streaming.md` (LCP section):
+  keep LCP elements outside Suspense boundaries so they render in the static
+  shell; use `preload` on `next/image` for LCP images.
+- `node_modules/next/dist/docs/01-app/03-api-reference/05-config/01-next-config-js/inlineCss.md`:
+  `experimental.inlineCss` swaps the stylesheet `<link>` for a `<style>` tag in
+  the HTML. Recommended for Tailwind/atomic CSS and first-time visitors; costs
+  repeat visitors the separate CSS cache.
+- `.../optimizePackageImports.md`: `lucide-react` and `date-fns` are already
+  optimized by default.
+- `.../cssChunking.md`: `'graph'` is the Turbopack-only alternative chunking.
+
+## Loop
+
+1. **Reverted** `experimental.inlineCss`: mobile home 88→86, busca 82→79,
+   produto 97→95. The HTML grew from 24 KB to 127 KB (CSS is inlined and also
+   repeated in the RSC payload), which cost more than the CSS request saved.
+2. **Kept** home offer count rendered outside `<Suspense>` (it is the mobile
+   LCP element): home mobile 88→100, desktop 100. FCP/LCP 1.2 s/3.9 s →
+   0.8 s/0.8 s; TTFB rises to ~100 ms (the two count queries now run before the
+   first byte). The skeleton no longer flashes on first load; the final page is
+   identical (design lock green).

@@ -9,10 +9,7 @@ import {
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb"
 import { LANDING_LINKS, Landing } from "@/components/landing"
-import {
-  LandingNumbers,
-  LandingNumbersSkeleton,
-} from "@/components/landing-numbers"
+import { LandingNumbers } from "@/components/landing-numbers"
 import { LiveCatalog } from "@/components/live-catalog"
 import { CatalogPagination } from "@/components/catalog-pagination"
 import { PageSizeSelect } from "@/components/page-size-select"
@@ -336,11 +333,9 @@ export default async function Page({
       </a>
       {!query ? (
         <Landing
-          numbers={
-            <Suspense fallback={<LandingNumbersSkeleton />}>
-              <LandingNumbers />
-            </Suspense>
-          }
+          // Outside Suspense: the offer count is the LCP element, so it must
+          // arrive in the first HTML instead of a streamed swap.
+          numbers={<LandingNumbers />}
         />
       ) : (
         <div className="w-full px-4 py-6 sm:px-6">
