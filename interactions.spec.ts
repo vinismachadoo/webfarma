@@ -1,0 +1,106 @@
+import { test, expect, type Page } from "@playwright/test"
+test.use({ baseURL: process.env.URL })
+
+// The searching state can last a few frames only, so record every change to
+// the results area instead of polling for it.
+async function recordStates(page: Page) {
+  await page.evaluate(() => {
+    const seen: string[] = []
+    ;(window as unknown as { __states: string[] }).__states = seen
+    new MutationObserver(() => {
+      const tag = document.body.innerText.includes("Buscando resultados")
+        ? "searching"
+        : "results"
+      if (seen[seen.length - 1] !== tag) seen.push(tag)
+    }).observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    })
+  })
+}
+async function expectSearchingThenResults(page: Page) {
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        (window as unknown as { __states: string[] }).__states.join(">")
+      )
+    )
+    .toMatch(/searching>results$/)
+}
+
+test("home search form opens the results", async ({ page }) => {
+  await page.goto("/")
+  await page.locator("#landing-search").fill("Novalgina")
+  await page.locator("#landing-search").press("Enter")
+  await expect(page).toHaveURL(/\?q=Novalgina/)
+  await expect(page.getByText(/Resultados para “Novalgina”/)).toBeVisible()
+})
+
+test("pharmacy filter shows the searching state, then filtered results", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto("/?q=Novalgina")
+  const sidebar = page
+    .locator("[data-sidebar='sidebar'], [data-slot='sidebar']")
+    .first()
+  await recordStates(page)
+  await sidebar.getByRole("checkbox").first().click()
+  await expect(page).toHaveURL(/rede=/)
+  await expectSearchingThenResults(page)
+  await expect(page.getByText(/Resultados para “Novalgina”/)).toBeVisible()
+})
+
+test("sort order shows the searching state, then sorted results", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto("/?q=Novalgina")
+  await recordStates(page)
+  await page.getByRole("radio").nth(1).click()
+  await expect(page).toHaveURL(/ordem=/)
+  await expectSearchingThenResults(page)
+})
+
+test("page size select shows the searching state", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto("/?q=Novalgina")
+  await recordStates(page)
+  await page.getByLabel("Produtos por página").click()
+  await page.getByRole("option").last().click()
+  await expect(page).toHaveURL(/limite=/)
+  await expectSearchingThenResults(page)
+})
+
+test("view toggle and pagination", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto("/?q=Novalgina")
+  await page.getByTitle("Grade").click()
+  await expect(page).toHaveURL(/visao=grade/)
+  await page
+    .getByRole("link", { name: /próxima|2/i })
+    .last()
+    .click()
+  await expect(page).toHaveURL(/pagina=2/)
+})
+
+test("mobile filter drawer opens", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto("/?q=Novalgina")
+  await page.getByRole("button", { name: "Filtros" }).click()
+  await expect(
+    page.getByRole("button", { name: "Ver resultados" })
+  ).toBeVisible()
+})
+
+test("product page buy link and gallery", async ({ page }) => {
+  await page.goto("/produto/07891058015787")
+  const buy = page.locator("a[data-ml-goal='store_click']").first()
+  await expect(buy).toHaveAttribute("target", "_blank")
+  const thumbs = page.getByRole("button", { name: /^Foto \d+ de/ })
+  if ((await thumbs.count()) > 1) {
+    await thumbs.nth(1).click()
+    await expect(thumbs.nth(1)).toHaveAttribute("aria-pressed", "true")
+  }
+})

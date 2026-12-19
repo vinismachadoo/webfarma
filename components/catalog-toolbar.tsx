@@ -2,9 +2,9 @@
 
 import { useId } from "react"
 import dynamic from "next/dynamic"
-import { useRouter } from "next/navigation"
 import { LayoutGridIcon, ListIcon } from "lucide-react"
 import { cn } from "cn"
+import { useCatalogPush } from "@/components/catalog-navigation"
 import { PharmacyLogo } from "@/components/pharmacy-logo"
 import { buttonVariants } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
@@ -36,14 +36,14 @@ export function CatalogToolbar({
   bounds: { min: number; max: number } | null
   bins: PriceBin[]
 }) {
-  const router = useRouter()
+  const navigate = useCatalogPush()
   const uid = useId()
   const checkedPharmacies = refine.pharmacies.length
     ? refine.pharmacies
     : PHARMACY_LIST.map((pharmacy) => pharmacy.slug)
 
   function push(next: CatalogRefine) {
-    router.push(catalogSearchHref(query, next))
+    navigate(catalogSearchHref(query, next))
   }
 
   function togglePharmacy(slug: PharmacySlug, checked: boolean) {

@@ -61,3 +61,17 @@ scrape during the task can break the lock without a code change.
    0.8 s/0.8 s; TTFB rises to ~100 ms (the two count queries now run before the
    first byte). The skeleton no longer flashes on first load; the final page is
    identical (design lock green).
+3. **Kept** search results rendered outside `<Suspense>` (the first product
+   card is the mobile LCP element): busca mobile 82→99, desktop 100. FCP/LCP
+   1.2 s/4.9 s → 0.8 s/0.8 s; TTFB ~210–510 ms (the search query now runs
+   before the first byte). Tried first: awaiting the search at the top of the
+   page while keeping the boundary; React still streamed the fallback first.
+   The Suspense fallback ("Buscando resultados…") showed during filter, sort and
+   page-size changes, but only when the data was slower than the first RSC
+   chunk: in local runs it showed in some navigations and not others. Those
+   navigations now run in a transition (`components/catalog-navigation.tsx`,
+   the `startTransition` + `router.push` pattern from
+   `02-guides/interactive-apps.md`) and the results area shows the same
+   searching state until the new results arrive, every time. New
+   `interactions.spec.ts` covers search, filters, sort, page size, view toggle,
+   pagination, mobile filter drawer and the product page; design lock green.
