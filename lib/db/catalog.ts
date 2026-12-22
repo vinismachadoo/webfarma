@@ -422,6 +422,28 @@ function rowToOffer(row: Record<string, unknown>): CatalogOffer {
   }
 }
 
+/**
+ * One sitemap shard: the product keys whose hash falls in `shard`, with the
+ * last time any of their offers was scraped. Hashing keeps each product in the
+ * same shard as new ones arrive.
+ */
+export async function listProductKeys(shard: number, shards: number) {
+  const db = await getDb()
+  const result = await db.query(
+    `SELECT product_key, MAX(scraped_at) AS updated_at FROM offers
+     WHERE product_key IS NOT NULL
+       AND mod(abs(hashtext(product_key)::bigint), $2) = $1
+     GROUP BY product_key
+     ORDER BY product_key
+     LIMIT 50000`,
+    [shard, shards]
+  )
+  return result.rows.map((row) => ({
+    key: String(row.product_key),
+    updatedAt: new Date(row.updated_at as string),
+  }))
+}
+
 /** Accepts the product key, or the EAN/name of any of its offers. */
 export async function getProductGroup(key: string): Promise<ComparisonGroup | null> {
   const db = await getDb()

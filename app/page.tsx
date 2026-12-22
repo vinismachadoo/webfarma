@@ -8,6 +8,7 @@ import {
   BreadcrumbPage,
   BreadcrumbSeparator,
 } from "@/components/ui/breadcrumb"
+import { JsonLd } from "@/components/json-ld"
 import { LANDING_LINKS, Landing } from "@/components/landing"
 import { LandingNumbers } from "@/components/landing-numbers"
 import { LiveCatalog } from "@/components/live-catalog"
@@ -47,6 +48,7 @@ import {
   type CatalogRefine,
 } from "@/lib/catalog/refine"
 import { searchCatalog, type CatalogSearch } from "@/lib/db/catalog"
+import { siteJsonLd } from "@/lib/seo"
 import { cn } from "cn"
 
 const SUGGESTED_SEARCHES = [
@@ -92,8 +94,13 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const params = await searchParams
   const query = firstParam(params.q)
-  if (query) return { title: query }
-  return { title: "Compare preços de farmácia" }
+  // Search results are endless filter and page combinations of the product
+  // pages: keep them out of the index, but let crawlers follow their links.
+  if (query) return { title: query, robots: { index: false, follow: true } }
+  return {
+    title: "Compare preços de farmácia",
+    alternates: { canonical: "/" },
+  }
 }
 
 function SuggestedSearches() {
@@ -341,6 +348,7 @@ export default async function Page({
         >
           {query ? "Ir para o catálogo" : "Ir para o início"}
         </a>
+        {!query ? <JsonLd data={siteJsonLd()} /> : null}
         {!query ? (
           <Landing
             // Outside Suspense: the offer count is the LCP element, so it must

@@ -1,3 +1,4 @@
+import { cache } from "react"
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import { ExternalLinkIcon } from "lucide-react"
@@ -5,6 +6,7 @@ import { AppShell } from "@/components/app-shell"
 import { PharmacyLogo } from "@/components/pharmacy-logo"
 import { ProductGallery } from "@/components/product-gallery"
 import { MobileSearch, SiteHeader } from "@/components/site-header"
+import { JsonLd } from "@/components/json-ld"
 import { Badge } from "@/components/ui/badge"
 import {
   Breadcrumb,
@@ -16,14 +18,24 @@ import {
 } from "@/components/ui/breadcrumb"
 import { buttonVariants } from "@/components/ui/button"
 import {
+  bestOffers as findBestOffers,
   cheapestOffer,
   collectImages,
   discountPercent,
   formatPrice,
+  isInStock,
+  productHref,
 } from "@/lib/catalog/format"
 import { catalogSearchHref } from "@/lib/catalog/refine"
 import { getProductGroup } from "@/lib/db/catalog"
 import { PHARMACIES } from "@/lib/pharmacies"
+import {
+  productBrand,
+  productBreadcrumbJsonLd,
+  productDescription,
+  productJsonLd,
+} from "@/lib/seo"
+import { OPEN_GRAPH_DEFAULTS } from "@/lib/site"
 import { cn } from "cn"
 
 function decodeKey(value: string) {
@@ -33,6 +45,9 @@ function decodeKey(value: string) {
     return value
   }
 }
+
+// Shared by generateMetadata and the page so a request queries the product once.
+const getGroup = cache((key: string) => getProductGroup(decodeKey(key)))
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString("pt-BR", {
@@ -50,8 +65,26 @@ export async function generateMetadata({
   params: Promise<{ key: string }>
 }): Promise<Metadata> {
   const { key } = await params
-  const group = await getProductGroup(decodeKey(key))
-  return { title: group?.name ?? "Produto não encontrado" }
+  const group = await getGroup(key)
+  if (!group) return { title: "Produto não encontrado" }
+
+  const description = productDescription(group)
+  // The page also answers to an offer's EAN or name: point every one of those
+  // URLs at the product key, so search engines index a single page per product.
+  const canonical = productHref(group.key)
+  const image = collectImages(group)[0]
+  return {
+    title: group.name,
+    description,
+    alternates: { canonical },
+    openGraph: {
+      ...OPEN_GRAPH_DEFAULTS,
+      title: group.name,
+      description,
+      url: canonical,
+      images: image ? [{ url: image, alt: group.name }] : undefined,
+    },
+  }
 }
 
 export default async function ProductPage({
@@ -60,20 +93,13 @@ export default async function ProductPage({
   params: Promise<{ key: string }>
 }) {
   const { key } = await params
-  const group = await getProductGroup(decodeKey(key))
+  const group = await getGroup(key)
   if (!group) notFound()
 
   const images = collectImages(group)
   const best = cheapestOffer(group)
-  const inStock = group.offers.some(
-    (offer) => offer.available && offer.price != null
-  )
-  const bestOffers = group.offers.filter(
-    (offer) =>
-      offer.price != null &&
-      offer.price === group.cheapestPrice &&
-      (offer.available || !inStock)
-  )
+  const inStock = isInStock(group)
+  const bestOffers = findBestOffers(group)
   const otherOffers = group.offers.filter(
     (offer) => !bestOffers.includes(offer)
   )
@@ -99,8 +125,8 @@ export default async function ProductPage({
     ),
   ]
   const msRegistry = group.offers.find((offer) => offer.msRegistry)?.msRegistry
-  const brand =
-    group.brand ?? group.offers.find((offer) => offer.brand)?.brand ?? null
+  const brand = productBrand(group)
+  const productLd = productJsonLd(group)
 
   const details: Array<[string, React.ReactNode]> = [
     ["Marca", brand],
@@ -124,6 +150,8 @@ export default async function ProductPage({
   return (
     <AppShell header={<SiteHeader />}>
       <div className="mx-auto w-full max-w-7xl space-y-8 px-4 py-6 sm:px-6">
+        {productLd ? <JsonLd data={productLd} /> : null}
+        <JsonLd data={productBreadcrumbJsonLd(group)} />
         <MobileSearch />
         <Breadcrumb>
           <BreadcrumbList>

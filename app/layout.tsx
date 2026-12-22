@@ -7,17 +7,23 @@ import { DevTools } from "@/components/dev-tools"
 import { ThemeProvider } from "@/components/theme-provider"
 import { cn } from "cn"
 import { TooltipProvider } from "@/components/ui/tooltip"
+import {
+  OPEN_GRAPH_DEFAULTS,
+  SITE_DESCRIPTION,
+  SITE_NAME,
+  SITE_URL,
+} from "@/lib/site"
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-sans" })
 
 export const metadata: Metadata = {
-  metadataBase: new URL("https://webfarmaapp.vercel.app"),
+  metadataBase: new URL(SITE_URL),
   title: {
-    default: "WebFarma",
-    template: "%s · WebFarma",
+    default: SITE_NAME,
+    template: `%s · ${SITE_NAME}`,
   },
-  description:
-    "Compare preços de farmácia e compre pelo menor valor nas redes Pague Menos, Venancio, Pacheco, São Paulo, Indiana e Drogasmil.",
+  description: SITE_DESCRIPTION,
+  openGraph: { ...OPEN_GRAPH_DEFAULTS, description: SITE_DESCRIPTION },
   icons: {
     icon: [{ url: "/favicon-96x96.png", sizes: "96x96", type: "image/png" }],
     apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
@@ -25,7 +31,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "WebFarma",
+    title: SITE_NAME,
   },
 }
 
