@@ -10,6 +10,19 @@ import { PHARMACIES } from "@/lib/pharmacies"
 import type { ComparisonGroup } from "@/lib/scrapers/types"
 import { SITE_DESCRIPTION, SITE_NAME, SITE_URL, absoluteUrl } from "@/lib/site"
 
+/** Pharmacies selling it before a product page is worth indexing. */
+export const MIN_PHARMACIES_TO_INDEX = 2
+
+/**
+ * A page with one pharmacy compares nothing: across ~50k such products it
+ * would be thin, near-duplicate content. Those stay reachable but noindexed,
+ * and out of the sitemap (see listProductKeys).
+ */
+export function isIndexable(group: ComparisonGroup) {
+  const pharmacies = new Set(group.offers.map((offer) => offer.pharmacy))
+  return pharmacies.size >= MIN_PHARMACIES_TO_INDEX
+}
+
 export function productBrand(group: ComparisonGroup) {
   return group.brand ?? group.offers.find((offer) => offer.brand)?.brand ?? null
 }

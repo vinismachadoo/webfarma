@@ -30,6 +30,7 @@ import { catalogSearchHref } from "@/lib/catalog/refine"
 import { getProductGroup } from "@/lib/db/catalog"
 import { PHARMACIES } from "@/lib/pharmacies"
 import {
+  isIndexable,
   productBrand,
   productBreadcrumbJsonLd,
   productDescription,
@@ -77,6 +78,7 @@ export async function generateMetadata({
     title: group.name,
     description,
     alternates: { canonical },
+    robots: isIndexable(group) ? undefined : { index: false, follow: true },
     openGraph: {
       ...OPEN_GRAPH_DEFAULTS,
       title: group.name,

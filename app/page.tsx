@@ -49,6 +49,7 @@ import {
 } from "@/lib/catalog/refine"
 import { searchCatalog, type CatalogSearch } from "@/lib/db/catalog"
 import { siteJsonLd } from "@/lib/seo"
+import { SITE_NAME } from "@/lib/site"
 import { cn } from "cn"
 
 const SUGGESTED_SEARCHES = [
@@ -96,9 +97,16 @@ export async function generateMetadata({
   const query = firstParam(params.q)
   // Search results are endless filter and page combinations of the product
   // pages: keep them out of the index, but let crawlers follow their links.
-  if (query) return { title: query, robots: { index: false, follow: true } }
+  if (query) {
+    return {
+      title: { absolute: `${query} · ${SITE_NAME}` },
+      robots: { index: false, follow: true },
+    }
+  }
   return {
-    title: "Compare preços de farmácia",
+    // The layout's title template applies to child segments only, not to the
+    // page that shares its segment.
+    title: { absolute: `Compare preços de farmácia · ${SITE_NAME}` },
     alternates: { canonical: "/" },
   }
 }
