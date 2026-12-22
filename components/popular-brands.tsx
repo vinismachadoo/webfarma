@@ -2,7 +2,7 @@ import Link from "next/link"
 import { ArrowRightIcon } from "lucide-react"
 import { buttonVariants } from "@/components/ui/button"
 import { brandHref } from "@/lib/catalog/format"
-import { listBrandPages } from "@/lib/db/catalog"
+import { listCatalogPages } from "@/lib/db/catalog"
 
 /**
  * The brands with the most compared products, for the landing page. Besides
@@ -10,7 +10,7 @@ import { listBrandPages } from "@/lib/db/catalog"
  * home page links to nothing else in it, and search results are noindexed.
  */
 export async function PopularBrands() {
-  const brands = await listBrandPages({
+  const brands = await listCatalogPages("brand", {
     minProducts: 1,
     order: "products",
     limit: 24,
@@ -35,9 +35,16 @@ export async function PopularBrands() {
           </li>
         ))}
       </ul>
-      <div className="flex justify-center">
+      <div className="flex flex-wrap justify-center gap-2">
         <Link className={buttonVariants({ variant: "outline" })} href="/marcas">
           Ver todas as marcas
+          <ArrowRightIcon data-icon="inline-end" />
+        </Link>
+        <Link
+          className={buttonVariants({ variant: "ghost" })}
+          href="/principios-ativos"
+        >
+          Buscar por princípio ativo
           <ArrowRightIcon data-icon="inline-end" />
         </Link>
       </div>

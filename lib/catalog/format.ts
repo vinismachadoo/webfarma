@@ -40,9 +40,37 @@ export function productHref(key: string) {
   return `/produto/${encodeURIComponent(key)}`
 }
 
-/** A brand page; slugs come from brandSlug, so they need no encoding. */
+const CATALOG_PAGE_PATHS = { brand: "/marca", ingredient: "/principio-ativo" }
+
+/**
+ * A brand or ingredient page. Slugs come from brandSlug and parseIngredients,
+ * so they need no encoding.
+ */
+export function catalogPageHref(
+  kind: keyof typeof CATALOG_PAGE_PATHS,
+  slug: string,
+  page = 1
+) {
+  const path = `${CATALOG_PAGE_PATHS[kind]}/${slug}`
+  return page > 1 ? `${path}?pagina=${page}` : path
+}
+
 export function brandHref(slug: string, page = 1) {
-  return page > 1 ? `/marca/${slug}?pagina=${page}` : `/marca/${slug}`
+  return catalogPageHref("brand", slug, page)
+}
+
+/**
+ * A brand or ingredient name on its own, as in a list or a breadcrumb:
+ * "ácido acetilsalicílico" becomes "Ácido acetilsalicílico". Brands keep the
+ * case their makers chose ("eSalon").
+ */
+export function catalogPageLabel(
+  kind: keyof typeof CATALOG_PAGE_PATHS,
+  name: string
+) {
+  return kind === "ingredient"
+    ? name.charAt(0).toUpperCase() + name.slice(1)
+    : name
 }
 
 export function collectImages(group: ComparisonGroup) {

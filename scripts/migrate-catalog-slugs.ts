@@ -1,5 +1,6 @@
 import { Client } from "pg"
-import "@/lib/db/catalog" // loads DATABASE_URL from .env.local
+// Also loads DATABASE_URL from .env.local.
+import { refreshIngredientNames } from "@/lib/db/catalog"
 import { brandSlug, ingredientSlugs } from "@/lib/catalog/normalize"
 import { SCHEMA_SQL } from "@/lib/db/schema"
 
@@ -10,9 +11,10 @@ import { SCHEMA_SQL } from "@/lib/db/schema"
 const BATCH = 20_000
 
 /**
- * Fills brand_slug and ingredient_slugs for the whole catalog, then recreates
- * the brand_pages view. Run once on a database that already has offers, and
- * again after changing brandSlug, ingredientSlugs or the view's definition.
+ * Fills brand_slug and ingredient_slugs for the whole catalog and the
+ * ingredient names, then recreates the brand and ingredient views. Run once on
+ * a database that already has offers, and again after changing brandSlug,
+ * parseIngredients or the views' definition.
  */
 async function main() {
   // VACUUM needs a direct connection, not the pooler.
@@ -94,12 +96,24 @@ async function main() {
     }
 
     // Recreated rather than refreshed, so a changed definition takes effect.
-    await db.query(`DROP MATERIALIZED VIEW IF EXISTS brand_pages`)
+    // The names come first: ingredient_pages reads them when created.
+    await db.query(`
+      DROP MATERIALIZED VIEW IF EXISTS brand_pages;
+      DROP MATERIALIZED VIEW IF EXISTS ingredient_pages;
+      CREATE TABLE IF NOT EXISTS ingredient_names (
+        slug TEXT PRIMARY KEY,
+        name TEXT NOT NULL
+      );
+    `)
+    await refreshIngredientNames(db)
     await db.query(SCHEMA_SQL)
     await db.query("VACUUM (ANALYZE) offers")
-    const pages = await db.query(`SELECT COUNT(*) AS count FROM brand_pages`)
+    const pages = await db.query(
+      `SELECT (SELECT COUNT(*) FROM brand_pages) AS brands,
+         (SELECT COUNT(*) FROM ingredient_pages) AS ingredients`
+    )
     console.log(
-      `brand_pages: ${pages.rows[0].count} marcas · tamanho depois: ${await size()}`
+      `${pages.rows[0].brands} marcas, ${pages.rows[0].ingredients} princípios ativos · tamanho depois: ${await size()}`
     )
   } finally {
     await db.end()

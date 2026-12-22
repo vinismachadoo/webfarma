@@ -1,10 +1,11 @@
-import { cache } from "react"
+import { cache, Fragment } from "react"
 import type { Metadata } from "next"
 import { notFound } from "next/navigation"
 import { ExternalLinkIcon } from "lucide-react"
 import { AppShell } from "@/components/app-shell"
 import { PharmacyLogo } from "@/components/pharmacy-logo"
 import { ProductGallery } from "@/components/product-gallery"
+import { RelatedProducts } from "@/components/related-products"
 import { MobileSearch, SiteHeader } from "@/components/site-header"
 import { JsonLd } from "@/components/json-ld"
 import { Badge } from "@/components/ui/badge"
@@ -20,6 +21,7 @@ import { buttonVariants } from "@/components/ui/button"
 import {
   bestOffers as findBestOffers,
   brandHref,
+  catalogPageHref,
   cheapestOffer,
   collectImages,
   discountPercent,
@@ -27,10 +29,14 @@ import {
   isInStock,
   productHref,
 } from "@/lib/catalog/format"
-import { MIN_PRODUCTS_PER_BRAND_PAGE } from "@/lib/catalog/indexing"
-import { brandSlug } from "@/lib/catalog/normalize"
+import { MIN_PRODUCTS_PER_CATALOG_PAGE } from "@/lib/catalog/indexing"
+import { brandSlug, parseIngredients } from "@/lib/catalog/normalize"
 import { catalogSearchHref } from "@/lib/catalog/refine"
-import { getBrandPage, getProductGroup } from "@/lib/db/catalog"
+import {
+  findCatalogPages,
+  getProductGroup,
+  type CatalogPage,
+} from "@/lib/db/catalog"
 import { PHARMACIES } from "@/lib/pharmacies"
 import {
   isIndexable,
@@ -54,15 +60,35 @@ function decodeKey(value: string) {
 const getGroup = cache((key: string) => getProductGroup(decodeKey(key)))
 
 /**
- * Where the brand links to: its page when that page is indexed (see
- * app/marca/[slug]/page.tsx), else a search for the brand.
+ * The product's brand and molecules, each with its page when that page is
+ * indexed (see components/catalog-page-route.tsx).
  */
-async function brandLink(brand: string) {
+async function findCatalogLinks(
+  brand: string | null,
+  activeIngredient: string | null
+) {
   const slug = brandSlug(brand)
-  const page = slug ? await getBrandPage(slug) : null
-  return page && page.products >= MIN_PRODUCTS_PER_BRAND_PAGE
-    ? brandHref(page.slug)
-    : catalogSearchHref(brand)
+  const molecules = parseIngredients(activeIngredient)
+  const [brandPages, ingredientPages] = await Promise.all([
+    findCatalogPages("brand", slug ? [slug] : []),
+    findCatalogPages(
+      "ingredient",
+      molecules.map((molecule) => molecule.slug)
+    ),
+  ])
+  const indexed = (page: CatalogPage | undefined) =>
+    page && page.products >= MIN_PRODUCTS_PER_CATALOG_PAGE ? page : null
+
+  return {
+    brand: brand ? { name: brand, slug, page: indexed(brandPages[0]) } : null,
+    ingredients: molecules.map((molecule) => {
+      const page = indexed(
+        ingredientPages.find((candidate) => candidate.slug === molecule.slug)
+      )
+      // The page's spelling, the most common one, when there is a page.
+      return { ...molecule, name: page?.name ?? molecule.name, page }
+    }),
+  }
 }
 
 function formatDate(iso: string) {
@@ -143,7 +169,16 @@ export default async function ProductPage({
   ]
   const msRegistry = group.offers.find((offer) => offer.msRegistry)?.msRegistry
   const brand = productBrand(group)
-  const brandPath = brand ? await brandLink(brand) : undefined
+  const links = await findCatalogLinks(brand, group.activeIngredient)
+  // The brand's page when it is indexed, else a search for the brand.
+  const brandPath = links.brand?.page
+    ? brandHref(links.brand.page.slug)
+    : brand
+      ? catalogSearchHref(brand)
+      : undefined
+  const ingredientPages = links.ingredients.flatMap(({ page }) =>
+    page ? [page] : []
+  )
   const productLd = productJsonLd(group)
 
   const details: Array<[string, React.ReactNode]> = [
@@ -155,7 +190,30 @@ export default async function ProductPage({
         </a>
       ) : null,
     ],
-    ["Princípio ativo", group.activeIngredient],
+    [
+      "Princípio ativo",
+      group.activeIngredient ? (
+        <span className="flex flex-col gap-1">
+          {group.activeIngredient}
+          {ingredientPages.length > 0 ? (
+            <span className="font-normal text-muted-foreground">
+              Ver produtos com{" "}
+              {ingredientPages.map((page, index) => (
+                <Fragment key={page.slug}>
+                  {index > 0 ? ", " : null}
+                  <a
+                    className="font-medium text-foreground underline-offset-4 hover:underline"
+                    href={catalogPageHref("ingredient", page.slug)}
+                  >
+                    {page.name}
+                  </a>
+                </Fragment>
+              ))}
+            </span>
+          ) : null}
+        </span>
+      ) : null,
+    ],
     ["EAN", group.ean],
     ["Registro MS", msRegistry ?? null],
     [
@@ -426,6 +484,12 @@ export default async function ProductPage({
               ))}
           </dl>
         </section>
+
+        <RelatedProducts
+          brand={links.brand}
+          ingredients={links.ingredients}
+          productKey={group.key}
+        />
       </div>
     </AppShell>
   )

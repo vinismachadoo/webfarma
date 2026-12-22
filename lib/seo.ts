@@ -8,7 +8,7 @@ import {
 import { MIN_PHARMACIES_TO_INDEX } from "@/lib/catalog/indexing"
 import { catalogSearchHref } from "@/lib/catalog/refine"
 import { PHARMACIES } from "@/lib/pharmacies"
-import type { BrandPage } from "@/lib/db/catalog"
+import type { CatalogPage, CatalogPageKind } from "@/lib/db/catalog"
 import type { ComparisonGroup } from "@/lib/scrapers/types"
 import { SITE_DESCRIPTION, SITE_NAME, SITE_URL, absoluteUrl } from "@/lib/site"
 
@@ -30,7 +30,7 @@ export function productBrand(group: ComparisonGroup) {
   return group.brand ?? group.offers.find((offer) => offer.brand)?.brand ?? null
 }
 
-function joinNames(names: string[]) {
+export function joinNames(names: string[]) {
   return names.length > 1
     ? `${names.slice(0, -1).join(", ")} e ${names.at(-1)}`
     : names.join("")
@@ -150,30 +150,40 @@ function plural(count: number, one: string, many: string) {
   return `${count.toLocaleString("pt-BR")} ${count === 1 ? one : many}`
 }
 
-/**
- * The facts of a brand page in one or two sentences: its introduction and
- * meta description. Prices are each product's lowest, in stock if possible.
- */
-export function brandDescription(brand: BrandPage) {
-  const range =
-    brand.minPrice == null || brand.maxPrice == null
-      ? ""
-      : brand.minPrice === brand.maxPrice
-        ? `, por ${formatPrice(brand.minPrice)}`
-        : `, de ${formatPrice(brand.minPrice)} a ${formatPrice(brand.maxPrice)}`
-  const products =
-    brand.products === 1
-      ? `o preço de 1 produto ${brand.name}`
-      : `preços de ${plural(brand.products, "produto", "produtos")} ${brand.name}`
-  let text = `Compare ${products} em ${plural(brand.pharmacies, "farmácia", "farmácias")}${range}.`
+/** What a brand or ingredient page lists: "Novalgina", "com dipirona". */
+export function catalogPageSubject(kind: CatalogPageKind, name: string) {
+  return kind === "brand" ? name : `com ${name}`
+}
 
-  if (brand.topPharmacy && brand.products > 1 && brand.topPharmacyWins > 0) {
+/**
+ * The facts of a brand or ingredient page in one or two sentences: its
+ * introduction and meta description. Prices are each product's lowest, in
+ * stock if possible.
+ */
+export function catalogPageDescription(
+  kind: CatalogPageKind,
+  page: CatalogPage
+) {
+  const subject = catalogPageSubject(kind, page.name)
+  const range =
+    page.minPrice == null || page.maxPrice == null
+      ? ""
+      : page.minPrice === page.maxPrice
+        ? `, por ${formatPrice(page.minPrice)}`
+        : `, de ${formatPrice(page.minPrice)} a ${formatPrice(page.maxPrice)}`
+  const products =
+    page.products === 1
+      ? `o preço de 1 produto ${subject}`
+      : `preços de ${plural(page.products, "produto", "produtos")} ${subject}`
+  let text = `Compare ${products} em ${plural(page.pharmacies, "farmácia", "farmácias")}${range}.`
+
+  if (page.topPharmacy && page.products > 1 && page.topPharmacyWins > 0) {
     // No article: "a Pague Menos" but "as Drogarias Pacheco".
-    const pharmacy = PHARMACIES[brand.topPharmacy].name
+    const pharmacy = PHARMACIES[page.topPharmacy].name
     text +=
-      brand.topPharmacyWins === brand.products
+      page.topPharmacyWins === page.products
         ? ` ${pharmacy} tem o menor preço em todos eles.`
-        : ` ${pharmacy} tem o menor preço em ${brand.topPharmacyWins.toLocaleString("pt-BR")} deles.`
+        : ` ${pharmacy} tem o menor preço em ${page.topPharmacyWins.toLocaleString("pt-BR")} deles.`
   }
   return text
 }

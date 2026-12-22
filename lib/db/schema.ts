@@ -1,5 +1,77 @@
 import { INDEXABLE_PRODUCT_SQL } from "@/lib/catalog/indexing"
 
+/**
+ * A materialized view with one row per key (a brand, an ingredient) with an
+ * indexable product: what its page, index and sitemap need. A product counts
+ * for every key its offers give it: "Luftal" and "Reckitt Benckiser", or
+ * paracetamol and cafeína. Refreshed after each scrape (refreshCatalogViews).
+ *
+ * @param keys SELECT key, product_key over `offers o`
+ * @param names SELECT key, name: the spelling shown for each key
+ */
+function catalogPagesView(view: string, keys: string, names: string) {
+  return `
+CREATE MATERIALIZED VIEW IF NOT EXISTS ${view} AS
+WITH products AS (
+  SELECT
+    product_key,
+    -- The price the product page shows (cheapestAvailablePrice).
+    COALESCE(MIN(price) FILTER (WHERE available), MIN(price)) AS low_price,
+    bool_or(available AND price IS NOT NULL) AS in_stock,
+    MAX(scraped_at) AS updated_at
+  FROM offers
+  GROUP BY product_key
+  HAVING ${INDEXABLE_PRODUCT_SQL}
+),
+keyed AS (
+  SELECT DISTINCT k.key, k.product_key
+  FROM (${keys}) k
+  JOIN products p USING (product_key)
+  WHERE k.key IS NOT NULL
+),
+-- Pharmacies selling each product at the price the page shows, ties included.
+cheapest AS (
+  SELECT DISTINCT o.product_key, o.pharmacy
+  FROM offers o
+  JOIN products p USING (product_key)
+  WHERE o.price = p.low_price AND (o.available OR NOT p.in_stock)
+),
+top_pharmacy AS (
+  SELECT DISTINCT ON (k.key) k.key, c.pharmacy, COUNT(*) AS wins
+  FROM keyed k
+  JOIN cheapest c USING (product_key)
+  GROUP BY k.key, c.pharmacy
+  ORDER BY k.key, COUNT(*) DESC, c.pharmacy
+),
+names AS (${names}),
+pharmacies AS (
+  SELECT k.key, COUNT(DISTINCT o.pharmacy) AS pharmacies
+  FROM keyed k
+  JOIN offers o USING (product_key)
+  GROUP BY k.key
+)
+SELECT
+  k.key AS slug,
+  n.name,
+  COUNT(*)::int AS products,
+  ph.pharmacies::int AS pharmacies,
+  MIN(p.low_price) AS min_price,
+  MAX(p.low_price) AS max_price,
+  MAX(p.updated_at) AS updated_at,
+  t.pharmacy AS top_pharmacy,
+  t.wins::int AS top_pharmacy_wins
+FROM keyed k
+JOIN products p USING (product_key)
+JOIN names n USING (key)
+JOIN pharmacies ph USING (key)
+LEFT JOIN top_pharmacy t USING (key)
+GROUP BY k.key, n.name, ph.pharmacies, t.pharmacy, t.wins;
+
+-- Lets REFRESH ... CONCURRENTLY keep serving the old rows while it runs.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_${view}_slug ON ${view} (slug);
+`
+}
+
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS offers (
   id BIGSERIAL PRIMARY KEY,
@@ -79,74 +151,29 @@ ALTER TABLE offers ADD COLUMN IF NOT EXISTS ingredient_slugs TEXT[];
 CREATE INDEX IF NOT EXISTS idx_offers_brand_slug ON offers (brand_slug);
 CREATE INDEX IF NOT EXISTS idx_offers_ingredient_slugs ON offers USING GIN (ingredient_slugs);
 
--- One row per brand with an indexable product, for /marca/[slug], /marcas and
--- the home page. A product counts for every brand its stores give it ("Luftal"
--- and "Reckitt Benckiser"). Refreshed after each scrape (refreshCatalogViews).
--- CREATE ... IF NOT EXISTS keeps an old definition: "npm run db:migrate-slugs"
--- drops and recreates it.
-CREATE MATERIALIZED VIEW IF NOT EXISTS brand_pages AS
-WITH products AS (
-  SELECT
-    product_key,
-    -- The price the product page shows (cheapestAvailablePrice).
-    COALESCE(MIN(price) FILTER (WHERE available), MIN(price)) AS low_price,
-    bool_or(available AND price IS NOT NULL) AS in_stock,
-    MAX(scraped_at) AS updated_at
-  FROM offers
-  GROUP BY product_key
-  HAVING ${INDEXABLE_PRODUCT_SQL}
-),
-brand_products AS (
-  SELECT DISTINCT o.brand_slug, o.product_key
-  FROM offers o
-  JOIN products p USING (product_key)
-  WHERE o.brand_slug IS NOT NULL
-),
--- Pharmacies selling each product at the price the page shows, ties included.
-cheapest AS (
-  SELECT DISTINCT o.product_key, o.pharmacy
-  FROM offers o
-  JOIN products p USING (product_key)
-  WHERE o.price = p.low_price AND (o.available OR NOT p.in_stock)
-),
-top_pharmacy AS (
-  SELECT DISTINCT ON (bp.brand_slug) bp.brand_slug, c.pharmacy, COUNT(*) AS wins
-  FROM brand_products bp
-  JOIN cheapest c USING (product_key)
-  GROUP BY bp.brand_slug, c.pharmacy
-  ORDER BY bp.brand_slug, COUNT(*) DESC, c.pharmacy
-),
--- The spelling shown: the most common one, preferring mixed case to capitals.
-names AS (
-  SELECT DISTINCT ON (brand_slug) brand_slug, brand
-  FROM offers
-  WHERE brand_slug IS NOT NULL
-  GROUP BY brand_slug, brand
-  ORDER BY brand_slug, (brand <> upper(brand)) DESC, COUNT(*) DESC, brand
-),
-pharmacies AS (
-  SELECT bp.brand_slug, COUNT(DISTINCT o.pharmacy) AS pharmacies
-  FROM brand_products bp
-  JOIN offers o USING (product_key)
-  GROUP BY bp.brand_slug
-)
-SELECT
-  bp.brand_slug AS slug,
-  n.brand AS name,
-  COUNT(*)::int AS products,
-  ph.pharmacies::int AS pharmacies,
-  MIN(p.low_price) AS min_price,
-  MAX(p.low_price) AS max_price,
-  MAX(p.updated_at) AS updated_at,
-  t.pharmacy AS top_pharmacy,
-  t.wins::int AS top_pharmacy_wins
-FROM brand_products bp
-JOIN products p USING (product_key)
-JOIN names n USING (brand_slug)
-JOIN pharmacies ph USING (brand_slug)
-LEFT JOIN top_pharmacy t USING (brand_slug)
-GROUP BY bp.brand_slug, n.brand, ph.pharmacies, t.pharmacy, t.wins;
+-- Display names of the ingredients ("ácido acetilsalicílico"), which only
+-- parseIngredients can derive from the raw fields: rewritten by
+-- refreshIngredientNames before the views are refreshed.
+CREATE TABLE IF NOT EXISTS ingredient_names (
+  slug TEXT PRIMARY KEY,
+  name TEXT NOT NULL
+);
 
--- Lets REFRESH ... CONCURRENTLY keep serving the old rows while it runs.
-CREATE UNIQUE INDEX IF NOT EXISTS idx_brand_pages_slug ON brand_pages (slug);
+-- CREATE ... IF NOT EXISTS keeps an old definition: "npm run db:migrate-slugs"
+-- drops and recreates the views.
+${catalogPagesView(
+  "brand_pages",
+  "SELECT brand_slug AS key, product_key FROM offers o",
+  // The most common spelling, preferring mixed case to capitals.
+  `SELECT DISTINCT ON (brand_slug) brand_slug AS key, brand AS name
+   FROM offers
+   WHERE brand_slug IS NOT NULL
+   GROUP BY brand_slug, brand
+   ORDER BY brand_slug, (brand <> upper(brand)) DESC, COUNT(*) DESC, brand`
+)}
+${catalogPagesView(
+  "ingredient_pages",
+  "SELECT unnest(ingredient_slugs) AS key, product_key FROM offers o",
+  "SELECT slug AS key, name FROM ingredient_names"
+)}
 `

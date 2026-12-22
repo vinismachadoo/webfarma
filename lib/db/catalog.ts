@@ -1,9 +1,14 @@
 import fs from "node:fs"
 import path from "node:path"
-import { Pool, type PoolClient } from "pg"
+import { Pool, type ClientBase, type PoolClient } from "pg"
 import { baseKey } from "@/lib/catalog/grouping"
 import { INDEXABLE_PRODUCT_SQL } from "@/lib/catalog/indexing"
-import { brandSlug, ingredientSlugs } from "@/lib/catalog/normalize"
+import {
+  brandSlug,
+  ingredientSlugs,
+  parseIngredients,
+  stripAccents,
+} from "@/lib/catalog/normalize"
 import { cheapestAvailablePrice } from "@/lib/catalog/price"
 import {
   isSearchableQuery,
@@ -336,6 +341,26 @@ async function loadPage(
   })
 }
 
+/**
+ * The active ingredient field naming the most molecules: for Dorflex Max one
+ * store lists "Com Cafeína", another dipirona, orfenadrina and cafeína.
+ * Between equals, the first offer's.
+ */
+function mostCompleteIngredient(offers: CatalogOffer[]) {
+  let best: string | null = null
+  let molecules = 0
+  for (const { activeIngredient } of offers) {
+    const count = activeIngredient
+      ? ingredientSlugs(activeIngredient).length
+      : 0
+    if (activeIngredient && (best === null || count > molecules)) {
+      best = activeIngredient
+      molecules = count
+    }
+  }
+  return best
+}
+
 /** Expects the offers sorted: in stock first, then by price. */
 function buildGroup(key: string, offers: CatalogOffer[]): ComparisonGroup {
   const first = <T,>(pick: (offer: CatalogOffer) => T | null) =>
@@ -348,7 +373,7 @@ function buildGroup(key: string, offers: CatalogOffer[]): ComparisonGroup {
     name: offers[0].name,
     brand: first((offer) => offer.brand),
     ean: first((offer) => offer.ean),
-    activeIngredient: first((offer) => offer.activeIngredient),
+    activeIngredient: mostCompleteIngredient(offers),
     imageUrl: first((offer) => offer.imageUrl),
     imageUrls,
     offers,
@@ -480,9 +505,26 @@ export async function getProductGroup(key: string): Promise<ComparisonGroup | nu
   )
 }
 
-export type BrandPage = {
+export type CatalogPageKind = "brand" | "ingredient"
+
+const CATALOG_PAGES: Record<
+  CatalogPageKind,
+  { view: string; match: string; first: string }
+> = {
+  brand: { view: "brand_pages", match: "brand_slug = $1", first: "" },
+  ingredient: {
+    view: "ingredient_pages",
+    match: "ingredient_slugs @> ARRAY[$1]::text[]",
+    // Products with this molecule alone before its combinations, judged by
+    // the offer naming the most molecules (see mostCompleteIngredient).
+    first: "MAX(cardinality(ingredient_slugs)) ASC,",
+  },
+}
+
+/** A brand or ingredient page: see catalogPagesView in lib/db/schema.ts. */
+export type CatalogPage = {
   slug: string
-  /** The most common spelling across stores. */
+  /** The spelling shown: "Novalgina", "ácido acetilsalicílico". */
   name: string
   /** Indexable products (see lib/catalog/indexing.ts). */
   products: number
@@ -495,7 +537,7 @@ export type BrandPage = {
   topPharmacyWins: number
 }
 
-function rowToBrandPage(row: Record<string, unknown>): BrandPage {
+function rowToCatalogPage(row: Record<string, unknown>): CatalogPage {
   return {
     slug: String(row.slug),
     name: String(row.name),
@@ -509,51 +551,65 @@ function rowToBrandPage(row: Record<string, unknown>): BrandPage {
   }
 }
 
-export async function getBrandPage(slug: string) {
-  const db = await getDb()
-  const result = await db.query(`SELECT * FROM brand_pages WHERE slug = $1`, [
-    slug,
-  ])
-  return result.rows[0] ? rowToBrandPage(result.rows[0]) : null
+export async function getCatalogPage(kind: CatalogPageKind, slug: string) {
+  const pages = await findCatalogPages(kind, [slug])
+  return pages[0] ?? null
 }
 
-/** Brand pages with at least `minProducts` products, by name or by size. */
-export async function listBrandPages({
-  minProducts,
-  order,
-  limit,
-}: {
-  minProducts: number
-  order: "name" | "products"
-  limit?: number
-}) {
+/** The pages among `slugs` that exist, in no particular order. */
+export async function findCatalogPages(kind: CatalogPageKind, slugs: string[]) {
+  if (slugs.length === 0) return []
   const db = await getDb()
   const result = await db.query(
-    `SELECT * FROM brand_pages
+    `SELECT * FROM ${CATALOG_PAGES[kind].view} WHERE slug = ANY($1::text[])`,
+    [slugs]
+  )
+  return result.rows.map(rowToCatalogPage)
+}
+
+/** Pages with at least `minProducts` products, by name or by size. */
+export async function listCatalogPages(
+  kind: CatalogPageKind,
+  {
+    minProducts,
+    order,
+    limit,
+  }: {
+    minProducts: number
+    order: "name" | "products"
+    limit?: number
+  }
+) {
+  const db = await getDb()
+  const result = await db.query(
+    `SELECT * FROM ${CATALOG_PAGES[kind].view}
      WHERE products >= $1
      ORDER BY ${order === "name" ? "lower(name), slug" : "products DESC, slug"}
      LIMIT $2`,
     [minProducts, limit ?? null]
   )
-  return result.rows.map(rowToBrandPage)
+  return result.rows.map(rowToCatalogPage)
 }
 
 /**
- * One page of a brand's indexable products: the most compared first, then the
- * cheapest. Counts every offer of a product, not only those naming the brand.
+ * One page of the indexable products of a brand or ingredient: the most
+ * compared first, then the cheapest. Counts every offer of a product, not
+ * only those naming the brand or ingredient.
  */
-export async function listBrandProducts(
+export async function listCatalogPageProducts(
+  kind: CatalogPageKind,
   slug: string,
   page: number,
   limit: number
 ) {
+  const { match, first } = CATALOG_PAGES[kind]
   const db = await getDb()
   const result = await db.query(
     `SELECT product_key AS key FROM offers
-     WHERE product_key IN (SELECT product_key FROM offers WHERE brand_slug = $1)
+     WHERE product_key IN (SELECT product_key FROM offers WHERE ${match})
      GROUP BY product_key
      HAVING ${INDEXABLE_PRODUCT_SQL}
-     ORDER BY COUNT(DISTINCT pharmacy) DESC,
+     ORDER BY ${first} COUNT(DISTINCT pharmacy) DESC,
        COALESCE(MIN(price) FILTER (WHERE available), MIN(price)),
        product_key
      LIMIT $2 OFFSET $3`,
@@ -565,8 +621,99 @@ export async function listBrandProducts(
   )
 }
 
+/**
+ * Indexable products with the same molecules as `key`, all of them and no
+ * other: for dipirona alone, other dipirona products but not dipirona with
+ * cafeína, even if a store lists only its dipirona. The most compared first,
+ * then the cheapest.
+ */
+export async function listSameIngredientProducts(
+  key: string,
+  slugs: string[],
+  limit: number
+) {
+  if (slugs.length === 0) return []
+  const db = await getDb()
+  const result = await db.query(
+    `SELECT product_key AS key FROM offers
+     WHERE product_key IN (
+       SELECT product_key FROM offers WHERE ingredient_slugs = $1::text[]
+     )
+       AND product_key <> $2
+     GROUP BY product_key
+     HAVING ${INDEXABLE_PRODUCT_SQL}
+       AND MAX(cardinality(ingredient_slugs)) = cardinality($1::text[])
+     ORDER BY COUNT(DISTINCT pharmacy) DESC,
+       COALESCE(MIN(price) FILTER (WHERE available), MIN(price)),
+       product_key
+     LIMIT $3`,
+    [slugs, key, limit]
+  )
+  return loadPage(
+    result.rows.map((row) => ({ key: String(row.key) })),
+    []
+  )
+}
+
+/**
+ * Rewrites ingredient_names from the raw fields: for each molecule, the most
+ * common spelling, preferring one with accents ("ácido" over "acido").
+ */
+export async function refreshIngredientNames(db: ClientBase) {
+  const raw = await db.query(
+    `SELECT active_ingredient AS value, COUNT(*)::int AS offers FROM offers
+     WHERE active_ingredient IS NOT NULL
+     GROUP BY active_ingredient`
+  )
+  const spellings = new Map<string, Map<string, number>>()
+  for (const row of raw.rows) {
+    for (const { slug, name } of parseIngredients(String(row.value))) {
+      const counts = spellings.get(slug) ?? new Map<string, number>()
+      counts.set(name, (counts.get(name) ?? 0) + Number(row.offers))
+      spellings.set(slug, counts)
+    }
+  }
+  // Letters that lose an accent when stripped: "ácido" has one, "acido" none.
+  const accents = (name: string) => {
+    const plain = stripAccents(name)
+    return [...name].filter((char, index) => char !== plain[index]).length
+  }
+  const slugs: string[] = []
+  const names: string[] = []
+  for (const [slug, counts] of spellings) {
+    const [name] = [...counts].sort(
+      ([a, countA], [b, countB]) =>
+        accents(b) - accents(a) || countB - countA || a.localeCompare(b)
+    )[0]
+    slugs.push(slug)
+    names.push(name)
+  }
+
+  await db.query("BEGIN")
+  try {
+    await db.query("DELETE FROM ingredient_names")
+    await db.query(
+      `INSERT INTO ingredient_names (slug, name)
+       SELECT * FROM unnest($1::text[], $2::text[])`,
+      [slugs, names]
+    )
+    await db.query("COMMIT")
+  } catch (error) {
+    await db.query("ROLLBACK")
+    throw error
+  }
+}
+
 /** Recomputes the views derived from the offers. Run after each scrape. */
 export async function refreshCatalogViews() {
-  const db = await getDb()
-  await db.query(`REFRESH MATERIALIZED VIEW CONCURRENTLY brand_pages`)
+  const pool = await getDb()
+  // One connection: the names transaction must not be split across clients.
+  const db = await pool.connect()
+  try {
+    await refreshIngredientNames(db)
+    await db.query(`REFRESH MATERIALIZED VIEW CONCURRENTLY brand_pages`)
+    await db.query(`REFRESH MATERIALIZED VIEW CONCURRENTLY ingredient_pages`)
+  } finally {
+    db.release()
+  }
 }

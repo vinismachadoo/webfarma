@@ -1,9 +1,9 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import type { BrandPage } from "@/lib/db/catalog"
-import { brandDescription } from "@/lib/seo"
+import type { CatalogPage } from "@/lib/db/catalog"
+import { catalogPageDescription } from "@/lib/seo"
 
-const brand: BrandPage = {
+const brand: CatalogPage = {
   slug: "novalgina",
   name: "Novalgina",
   products: 25,
@@ -17,20 +17,29 @@ const brand: BrandPage = {
 
 const text = (value: string) => value.replace(/\s/g, " ")
 
-test("brandDescription states the counts, price range and cheapest pharmacy", () => {
+test("catalogPageDescription states the counts, price range and cheapest pharmacy", () => {
   assert.equal(
-    text(brandDescription(brand)),
+    text(catalogPageDescription("brand", brand)),
     "Compare preços de 25 produtos Novalgina em 6 farmácias, de R$ 9,90 a R$ 54,50. Pague Menos tem o menor preço em 11 deles."
   )
 })
 
-test("brandDescription handles one product, one price and a sweep", () => {
+test("catalogPageDescription handles one product, one price and a sweep", () => {
   assert.equal(
-    text(brandDescription({ ...brand, products: 1, maxPrice: 9.9 })),
+    text(
+      catalogPageDescription("brand", { ...brand, products: 1, maxPrice: 9.9 })
+    ),
     "Compare o preço de 1 produto Novalgina em 6 farmácias, por R$ 9,90."
   )
   assert.match(
-    brandDescription({ ...brand, topPharmacyWins: 25 }),
+    catalogPageDescription("brand", { ...brand, topPharmacyWins: 25 }),
     /Pague Menos tem o menor preço em todos eles\.$/
+  )
+})
+
+test("catalogPageDescription words an ingredient as what the products contain", () => {
+  assert.match(
+    text(catalogPageDescription("ingredient", { ...brand, name: "dipirona" })),
+    /^Compare preços de 25 produtos com dipirona em 6 farmácias/
   )
 })
