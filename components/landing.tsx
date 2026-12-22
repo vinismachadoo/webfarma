@@ -242,9 +242,13 @@ export function Landing({ numbers }: { numbers: React.ReactNode }) {
                 rise
               )}
             >
-              <span className="block">Compare preços</span>
+              {/* The sr-only spaces keep the heading's text "Compare preços antes
+                  de comprar" for crawlers and screen readers without moving
+                  anything on screen. */}
+              <span className="block">Compare preços</span>{" "}
               <span className="block">
                 antes
+                <span className="sr-only"> </span>
                 <Logo className="mx-[0.14em] inline-flex size-[0.82em] -translate-y-[0.06em] rounded-[0.2em] align-middle shadow-lg" />
                 de comprar
               </span>

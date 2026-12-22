@@ -422,6 +422,35 @@ function rowToOffer(row: Record<string, unknown>): CatalogOffer {
   }
 }
 
+/**
+ * One sitemap shard: the indexable product keys whose hash falls in `shard`,
+ * with the last time any of their offers was scraped. Hashing keeps each
+ * product in the same shard as new ones arrive. Indexable means sold by at
+ * least `minPharmacies` pharmacies with a price at one of them at least, the
+ * rule isIndexable applies on the page.
+ */
+export async function listProductKeys(
+  shard: number,
+  shards: number,
+  minPharmacies: number
+) {
+  const db = await getDb()
+  const result = await db.query(
+    `SELECT product_key, MAX(scraped_at) AS updated_at FROM offers
+     WHERE product_key IS NOT NULL
+       AND mod(abs(hashtext(product_key)::bigint), $2) = $1
+     GROUP BY product_key
+     HAVING COUNT(DISTINCT pharmacy) >= $3 AND bool_or(price IS NOT NULL)
+     ORDER BY product_key
+     LIMIT 50000`,
+    [shard, shards, minPharmacies]
+  )
+  return result.rows.map((row) => ({
+    key: String(row.product_key),
+    updatedAt: new Date(row.updated_at as string),
+  }))
+}
+
 /** Accepts the product key, or the EAN/name of any of its offers. */
 export async function getProductGroup(key: string): Promise<ComparisonGroup | null> {
   const db = await getDb()

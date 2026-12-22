@@ -21,6 +21,21 @@ export function cheapestOffer(group: ComparisonGroup) {
   )
 }
 
+export function isInStock(group: ComparisonGroup) {
+  return group.offers.some((offer) => offer.available && offer.price != null)
+}
+
+/** The offers selling at the group's lowest price: in stock ones, unless none is. */
+export function bestOffers(group: ComparisonGroup) {
+  const inStock = isInStock(group)
+  return group.offers.filter(
+    (offer) =>
+      offer.price != null &&
+      offer.price === group.cheapestPrice &&
+      (offer.available || !inStock)
+  )
+}
+
 export function productHref(key: string) {
   return `/produto/${encodeURIComponent(key)}`
 }
