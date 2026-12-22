@@ -14,13 +14,17 @@ import { SITE_DESCRIPTION, SITE_NAME, SITE_URL, absoluteUrl } from "@/lib/site"
 export const MIN_PHARMACIES_TO_INDEX = 2
 
 /**
- * A page with one pharmacy compares nothing: across ~50k such products it
- * would be thin, near-duplicate content. Those stay reachable but noindexed,
- * and out of the sitemap (see listProductKeys).
+ * A page compares nothing when one pharmacy sells the product or no pharmacy
+ * shows a price: across ~59k such products it would be thin, near-duplicate
+ * content. Those stay reachable but noindexed, and out of the sitemap (see
+ * listProductKeys, which applies the same rule in SQL).
  */
 export function isIndexable(group: ComparisonGroup) {
   const pharmacies = new Set(group.offers.map((offer) => offer.pharmacy))
-  return pharmacies.size >= MIN_PHARMACIES_TO_INDEX
+  return (
+    pharmacies.size >= MIN_PHARMACIES_TO_INDEX &&
+    group.offers.some((offer) => offer.price != null)
+  )
 }
 
 export function productBrand(group: ComparisonGroup) {

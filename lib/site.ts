@@ -3,8 +3,8 @@ export const SITE_NAME = "WebFarma"
 export const SITE_DESCRIPTION =
   "Compare preços de farmácia e compre pelo menor valor nas redes Pague Menos, Venancio, Pacheco, São Paulo, Indiana e Drogasmil."
 
-// Product sitemaps (app/produto/sitemap.ts). About 84k indexable products in
-// December 2026, so ~8.5k per shard: a sitemap holds at most 50,000 URLs, which
+// Product sitemaps (app/produto/sitemap.ts). About 76k indexable products in
+// December 2026, so ~7.6k per shard: a sitemap holds at most 50,000 URLs, which
 // leaves room to grow to ~500k before raising this.
 export const PRODUCT_SITEMAP_SHARDS = 10
 
