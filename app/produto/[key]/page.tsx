@@ -19,6 +19,7 @@ import {
 import { buttonVariants } from "@/components/ui/button"
 import {
   bestOffers as findBestOffers,
+  brandHref,
   cheapestOffer,
   collectImages,
   discountPercent,
@@ -26,8 +27,10 @@ import {
   isInStock,
   productHref,
 } from "@/lib/catalog/format"
+import { MIN_PRODUCTS_PER_BRAND_PAGE } from "@/lib/catalog/indexing"
+import { brandSlug } from "@/lib/catalog/normalize"
 import { catalogSearchHref } from "@/lib/catalog/refine"
-import { getProductGroup } from "@/lib/db/catalog"
+import { getBrandPage, getProductGroup } from "@/lib/db/catalog"
 import { PHARMACIES } from "@/lib/pharmacies"
 import {
   isIndexable,
@@ -49,6 +52,18 @@ function decodeKey(value: string) {
 
 // Shared by generateMetadata and the page so a request queries the product once.
 const getGroup = cache((key: string) => getProductGroup(decodeKey(key)))
+
+/**
+ * Where the brand links to: its page when that page is indexed (see
+ * app/marca/[slug]/page.tsx), else a search for the brand.
+ */
+async function brandLink(brand: string) {
+  const slug = brandSlug(brand)
+  const page = slug ? await getBrandPage(slug) : null
+  return page && page.products >= MIN_PRODUCTS_PER_BRAND_PAGE
+    ? brandHref(page.slug)
+    : catalogSearchHref(brand)
+}
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString("pt-BR", {
@@ -128,10 +143,18 @@ export default async function ProductPage({
   ]
   const msRegistry = group.offers.find((offer) => offer.msRegistry)?.msRegistry
   const brand = productBrand(group)
+  const brandPath = brand ? await brandLink(brand) : undefined
   const productLd = productJsonLd(group)
 
   const details: Array<[string, React.ReactNode]> = [
-    ["Marca", brand],
+    [
+      "Marca",
+      brand ? (
+        <a className="underline-offset-4 hover:underline" href={brandPath}>
+          {brand}
+        </a>
+      ) : null,
+    ],
     ["Princípio ativo", group.activeIngredient],
     ["EAN", group.ean],
     ["Registro MS", msRegistry ?? null],
@@ -153,7 +176,7 @@ export default async function ProductPage({
     <AppShell header={<SiteHeader />}>
       <div className="mx-auto w-full max-w-7xl space-y-8 px-4 py-6 sm:px-6">
         {productLd ? <JsonLd data={productLd} /> : null}
-        <JsonLd data={productBreadcrumbJsonLd(group)} />
+        <JsonLd data={productBreadcrumbJsonLd(group, brandPath)} />
         <MobileSearch />
         <Breadcrumb>
           <BreadcrumbList>
@@ -164,9 +187,7 @@ export default async function ProductPage({
             {brand ? (
               <>
                 <BreadcrumbItem>
-                  <BreadcrumbLink href={catalogSearchHref(brand)}>
-                    {brand}
-                  </BreadcrumbLink>
+                  <BreadcrumbLink href={brandPath}>{brand}</BreadcrumbLink>
                 </BreadcrumbItem>
                 <BreadcrumbSeparator />
               </>

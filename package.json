@@ -18,6 +18,8 @@
     "scrape:sao-paulo": "tsx scripts/scrape-vtex.ts --pharmacy sao-paulo",
     "scrape:drogasmil": "tsx scripts/scrape-vtex.ts --pharmacy drogasmil",
     "db:migrate": "tsx scripts/migrate-product-keys.ts",
+    "db:migrate-slugs": "tsx scripts/migrate-catalog-slugs.ts",
+    "test": "tsx --test \"lib/**/*.test.ts\"",
     "search:catalog": "tsx scripts/search-catalog.ts"
   },
   "dependencies": {

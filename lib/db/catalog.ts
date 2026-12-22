@@ -2,6 +2,8 @@ import fs from "node:fs"
 import path from "node:path"
 import { Pool, type PoolClient } from "pg"
 import { baseKey } from "@/lib/catalog/grouping"
+import { INDEXABLE_PRODUCT_SQL } from "@/lib/catalog/indexing"
+import { brandSlug, ingredientSlugs } from "@/lib/catalog/normalize"
 import { cheapestAvailablePrice } from "@/lib/catalog/price"
 import {
   isSearchableQuery,
@@ -73,6 +75,8 @@ export async function upsertOffers(offers: CatalogOffer[]) {
   }
 }
 
+const nullIfEmpty = <T,>(list: T[]) => (list.length ? list : null)
+
 async function writeOffers(db: PoolClient, offers: CatalogOffer[]) {
   const keys = offers.map((o) => `${o.pharmacy}:${o.skuId}`)
   const existing = await db.query(
@@ -127,7 +131,7 @@ async function writeOffers(db: PoolClient, offers: CatalogOffer[]) {
     "pharmacy", "product_id", "sku_id", "ean", "normalized_ean", "name",
     "normalized_name", "brand", "active_ingredient", "ms_registry", "slug",
     "search_text", "price", "list_price", "available", "url", "image_url",
-    "image_urls", "category", "scraped_at",
+    "image_urls", "category", "scraped_at", "brand_slug", "ingredient_slugs",
   ]
 
   const values: unknown[] = []
@@ -155,7 +159,9 @@ async function writeOffers(db: PoolClient, offers: CatalogOffer[]) {
       offer.imageUrl,
       JSON.stringify(offer.imageUrls ?? []),
       offer.category,
-      offer.scrapedAt
+      offer.scrapedAt,
+      brandSlug(offer.brand),
+      nullIfEmpty(ingredientSlugs(offer.activeIngredient))
     )
   })
 
@@ -181,7 +187,9 @@ async function writeOffers(db: PoolClient, offers: CatalogOffer[]) {
         image_url = EXCLUDED.image_url,
         image_urls = EXCLUDED.image_urls,
         category = EXCLUDED.category,
-        scraped_at = EXCLUDED.scraped_at
+        scraped_at = EXCLUDED.scraped_at,
+        brand_slug = EXCLUDED.brand_slug,
+        ingredient_slugs = EXCLUDED.ingredient_slugs
     `,
     values
   )
@@ -298,9 +306,9 @@ export async function searchCatalog(
   }
 }
 
-/** Full data of one page of products, keeping the order of the search. */
+/** Full data of one page of products, keeping the order of the rows. */
 async function loadPage(
-  rows: SearchRow["rows"],
+  rows: Array<{ key: string; name?: string }>,
   pharmacies: PharmacySlug[]
 ): Promise<ComparisonGroup[]> {
   if (rows.length === 0) return []
@@ -322,8 +330,9 @@ async function loadPage(
 
   return rows.flatMap(({ key, name }) => {
     const offers = byKey.get(key)
+    if (!offers) return []
     // The name the search sorted by, so the card matches its position.
-    return offers ? [{ ...buildGroup(key, offers), name }] : []
+    return [name ? { ...buildGroup(key, offers), name } : buildGroup(key, offers)]
   })
 }
 
@@ -425,25 +434,19 @@ function rowToOffer(row: Record<string, unknown>): CatalogOffer {
 /**
  * One sitemap shard: the indexable product keys whose hash falls in `shard`,
  * with the last time any of their offers was scraped. Hashing keeps each
- * product in the same shard as new ones arrive. Indexable means sold by at
- * least `minPharmacies` pharmacies with a price at one of them at least, the
- * rule isIndexable applies on the page.
+ * product in the same shard as new ones arrive.
  */
-export async function listProductKeys(
-  shard: number,
-  shards: number,
-  minPharmacies: number
-) {
+export async function listProductKeys(shard: number, shards: number) {
   const db = await getDb()
   const result = await db.query(
     `SELECT product_key, MAX(scraped_at) AS updated_at FROM offers
      WHERE product_key IS NOT NULL
        AND mod(abs(hashtext(product_key)::bigint), $2) = $1
      GROUP BY product_key
-     HAVING COUNT(DISTINCT pharmacy) >= $3 AND bool_or(price IS NOT NULL)
+     HAVING ${INDEXABLE_PRODUCT_SQL}
      ORDER BY product_key
      LIMIT 50000`,
-    [shard, shards, minPharmacies]
+    [shard, shards]
   )
   return result.rows.map((row) => ({
     key: String(row.product_key),
@@ -475,4 +478,95 @@ export async function getProductGroup(key: string): Promise<ComparisonGroup | nu
     String(result.rows[0].product_key),
     result.rows.map(rowToOffer)
   )
+}
+
+export type BrandPage = {
+  slug: string
+  /** The most common spelling across stores. */
+  name: string
+  /** Indexable products (see lib/catalog/indexing.ts). */
+  products: number
+  pharmacies: number
+  minPrice: number | null
+  maxPrice: number | null
+  updatedAt: string
+  /** The pharmacy with the lowest price on the most products, ties included. */
+  topPharmacy: PharmacySlug | null
+  topPharmacyWins: number
+}
+
+function rowToBrandPage(row: Record<string, unknown>): BrandPage {
+  return {
+    slug: String(row.slug),
+    name: String(row.name),
+    products: Number(row.products),
+    pharmacies: Number(row.pharmacies),
+    minPrice: row.min_price == null ? null : Number(row.min_price),
+    maxPrice: row.max_price == null ? null : Number(row.max_price),
+    updatedAt: new Date(row.updated_at as string).toISOString(),
+    topPharmacy: (row.top_pharmacy as PharmacySlug | null) ?? null,
+    topPharmacyWins: Number(row.top_pharmacy_wins ?? 0),
+  }
+}
+
+export async function getBrandPage(slug: string) {
+  const db = await getDb()
+  const result = await db.query(`SELECT * FROM brand_pages WHERE slug = $1`, [
+    slug,
+  ])
+  return result.rows[0] ? rowToBrandPage(result.rows[0]) : null
+}
+
+/** Brand pages with at least `minProducts` products, by name or by size. */
+export async function listBrandPages({
+  minProducts,
+  order,
+  limit,
+}: {
+  minProducts: number
+  order: "name" | "products"
+  limit?: number
+}) {
+  const db = await getDb()
+  const result = await db.query(
+    `SELECT * FROM brand_pages
+     WHERE products >= $1
+     ORDER BY ${order === "name" ? "lower(name), slug" : "products DESC, slug"}
+     LIMIT $2`,
+    [minProducts, limit ?? null]
+  )
+  return result.rows.map(rowToBrandPage)
+}
+
+/**
+ * One page of a brand's indexable products: the most compared first, then the
+ * cheapest. Counts every offer of a product, not only those naming the brand.
+ */
+export async function listBrandProducts(
+  slug: string,
+  page: number,
+  limit: number
+) {
+  const db = await getDb()
+  const result = await db.query(
+    `SELECT product_key AS key FROM offers
+     WHERE product_key IN (SELECT product_key FROM offers WHERE brand_slug = $1)
+     GROUP BY product_key
+     HAVING ${INDEXABLE_PRODUCT_SQL}
+     ORDER BY COUNT(DISTINCT pharmacy) DESC,
+       COALESCE(MIN(price) FILTER (WHERE available), MIN(price)),
+       product_key
+     LIMIT $2 OFFSET $3`,
+    [slug, limit, (page - 1) * limit]
+  )
+  return loadPage(
+    result.rows.map((row) => ({ key: String(row.key) })),
+    []
+  )
+}
+
+/** Recomputes the views derived from the offers. Run after each scrape. */
+export async function refreshCatalogViews() {
+  const db = await getDb()
+  await db.query(`REFRESH MATERIALIZED VIEW CONCURRENTLY brand_pages`)
 }

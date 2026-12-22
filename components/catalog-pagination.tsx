@@ -12,7 +12,6 @@ import {
   PaginationEllipsis,
   PaginationItem,
 } from "@/components/ui/pagination"
-import { catalogSearchHref, type CatalogRefine } from "@/lib/catalog/refine"
 
 /** First, last and the current page with its neighbors; null marks a gap. */
 function pageItems(page: number, pageCount: number) {
@@ -68,18 +67,16 @@ function PageButton({
 }
 
 export function CatalogPagination({
-  query,
-  refine,
   page,
   pageCount,
+  href,
 }: {
-  query: string
-  refine: CatalogRefine
   page: number
   pageCount: number
+  /** The URL of a page, from 1 to pageCount. */
+  href: (page: number) => string
 }) {
   if (pageCount <= 1) return null
-  const href = (target: number) => catalogSearchHref(query, refine, target)
   const previous = page > 1
   const next = page < pageCount
   // Small screens only have room for the four arrows and the current position.

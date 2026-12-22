@@ -5,19 +5,18 @@ import {
   isInStock,
   productHref,
 } from "@/lib/catalog/format"
+import { MIN_PHARMACIES_TO_INDEX } from "@/lib/catalog/indexing"
 import { catalogSearchHref } from "@/lib/catalog/refine"
 import { PHARMACIES } from "@/lib/pharmacies"
+import type { BrandPage } from "@/lib/db/catalog"
 import type { ComparisonGroup } from "@/lib/scrapers/types"
 import { SITE_DESCRIPTION, SITE_NAME, SITE_URL, absoluteUrl } from "@/lib/site"
-
-/** Pharmacies selling it before a product page is worth indexing. */
-export const MIN_PHARMACIES_TO_INDEX = 2
 
 /**
  * A page compares nothing when one pharmacy sells the product or no pharmacy
  * shows a price: across ~59k such products it would be thin, near-duplicate
- * content. Those stay reachable but noindexed, and out of the sitemap (see
- * listProductKeys, which applies the same rule in SQL).
+ * content. Those stay reachable but noindexed, and out of the sitemap
+ * (INDEXABLE_PRODUCT_SQL applies the same rule in SQL).
  */
 export function isIndexable(group: ComparisonGroup) {
   const pharmacies = new Set(group.offers.map((offer) => offer.pharmacy))
@@ -115,15 +114,8 @@ export function productJsonLd(group: ComparisonGroup) {
 }
 
 /** Mirrors the breadcrumb the product page shows. */
-export function productBreadcrumbJsonLd(group: ComparisonGroup) {
-  const brand = productBrand(group)
-  const trail = [
-    { name: "Catálogo", url: SITE_URL },
-    ...(brand
-      ? [{ name: brand, url: absoluteUrl(catalogSearchHref(brand)) }]
-      : []),
-    { name: group.name, url: absoluteUrl(productHref(group.key)) },
-  ]
+/** A BreadcrumbList from the home page down to the current page. */
+export function breadcrumbJsonLd(trail: Array<{ name: string; path: string }>) {
   return {
     "@context": "https://schema.org",
     "@type": "BreadcrumbList",
@@ -131,9 +123,59 @@ export function productBreadcrumbJsonLd(group: ComparisonGroup) {
       "@type": "ListItem",
       position: index + 1,
       name: item.name,
-      item: item.url,
+      item: absoluteUrl(item.path),
     })),
   }
+}
+
+/**
+ * `brandPath` is the brand's page when it has one worth indexing, else a
+ * search for the brand: the same link the visible breadcrumb shows.
+ */
+export function productBreadcrumbJsonLd(
+  group: ComparisonGroup,
+  brandPath?: string
+) {
+  const brand = productBrand(group)
+  return breadcrumbJsonLd([
+    { name: "Catálogo", path: "/" },
+    ...(brand
+      ? [{ name: brand, path: brandPath ?? catalogSearchHref(brand) }]
+      : []),
+    { name: group.name, path: productHref(group.key) },
+  ])
+}
+
+function plural(count: number, one: string, many: string) {
+  return `${count.toLocaleString("pt-BR")} ${count === 1 ? one : many}`
+}
+
+/**
+ * The facts of a brand page in one or two sentences: its introduction and
+ * meta description. Prices are each product's lowest, in stock if possible.
+ */
+export function brandDescription(brand: BrandPage) {
+  const range =
+    brand.minPrice == null || brand.maxPrice == null
+      ? ""
+      : brand.minPrice === brand.maxPrice
+        ? `, por ${formatPrice(brand.minPrice)}`
+        : `, de ${formatPrice(brand.minPrice)} a ${formatPrice(brand.maxPrice)}`
+  const products =
+    brand.products === 1
+      ? `o preço de 1 produto ${brand.name}`
+      : `preços de ${plural(brand.products, "produto", "produtos")} ${brand.name}`
+  let text = `Compare ${products} em ${plural(brand.pharmacies, "farmácia", "farmácias")}${range}.`
+
+  if (brand.topPharmacy && brand.products > 1 && brand.topPharmacyWins > 0) {
+    // No article: "a Pague Menos" but "as Drogarias Pacheco".
+    const pharmacy = PHARMACIES[brand.topPharmacy].name
+    text +=
+      brand.topPharmacyWins === brand.products
+        ? ` ${pharmacy} tem o menor preço em todos eles.`
+        : ` ${pharmacy} tem o menor preço em ${brand.topPharmacyWins.toLocaleString("pt-BR")} deles.`
+  }
+  return text
 }
 
 /** Names the site and its publisher, which Google uses for the site name in results. */

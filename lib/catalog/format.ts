@@ -40,6 +40,11 @@ export function productHref(key: string) {
   return `/produto/${encodeURIComponent(key)}`
 }
 
+/** A brand page; slugs come from brandSlug, so they need no encoding. */
+export function brandHref(slug: string, page = 1) {
+  return page > 1 ? `/marca/${slug}?pagina=${page}` : `/marca/${slug}`
+}
+
 export function collectImages(group: ComparisonGroup) {
   return [
     ...new Set(

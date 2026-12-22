@@ -1,3 +1,5 @@
+import { INDEXABLE_PRODUCT_SQL } from "@/lib/catalog/indexing"
+
 export const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS offers (
   id BIGSERIAL PRIMARY KEY,
@@ -66,4 +68,85 @@ CREATE INDEX IF NOT EXISTS idx_offers_normalized_ean ON offers (normalized_ean);
 CREATE INDEX IF NOT EXISTS idx_offers_ms_registry ON offers (ms_registry);
 CREATE INDEX IF NOT EXISTS idx_offers_pharmacy ON offers (pharmacy);
 CREATE INDEX IF NOT EXISTS idx_price_history_pharmacy_sku ON price_history (pharmacy, sku_id);
+
+-- Keys of the brand and the active ingredients each store gives an offer
+-- (brandSlug and ingredientSlugs in lib/catalog/normalize.ts), written with the
+-- offer. On a database that already has offers, run "npm run db:migrate-slugs"
+-- to fill them, and again after changing those functions.
+ALTER TABLE offers ADD COLUMN IF NOT EXISTS brand_slug TEXT;
+ALTER TABLE offers ADD COLUMN IF NOT EXISTS ingredient_slugs TEXT[];
+
+CREATE INDEX IF NOT EXISTS idx_offers_brand_slug ON offers (brand_slug);
+CREATE INDEX IF NOT EXISTS idx_offers_ingredient_slugs ON offers USING GIN (ingredient_slugs);
+
+-- One row per brand with an indexable product, for /marca/[slug], /marcas and
+-- the home page. A product counts for every brand its stores give it ("Luftal"
+-- and "Reckitt Benckiser"). Refreshed after each scrape (refreshCatalogViews).
+-- CREATE ... IF NOT EXISTS keeps an old definition: "npm run db:migrate-slugs"
+-- drops and recreates it.
+CREATE MATERIALIZED VIEW IF NOT EXISTS brand_pages AS
+WITH products AS (
+  SELECT
+    product_key,
+    -- The price the product page shows (cheapestAvailablePrice).
+    COALESCE(MIN(price) FILTER (WHERE available), MIN(price)) AS low_price,
+    bool_or(available AND price IS NOT NULL) AS in_stock,
+    MAX(scraped_at) AS updated_at
+  FROM offers
+  GROUP BY product_key
+  HAVING ${INDEXABLE_PRODUCT_SQL}
+),
+brand_products AS (
+  SELECT DISTINCT o.brand_slug, o.product_key
+  FROM offers o
+  JOIN products p USING (product_key)
+  WHERE o.brand_slug IS NOT NULL
+),
+-- Pharmacies selling each product at the price the page shows, ties included.
+cheapest AS (
+  SELECT DISTINCT o.product_key, o.pharmacy
+  FROM offers o
+  JOIN products p USING (product_key)
+  WHERE o.price = p.low_price AND (o.available OR NOT p.in_stock)
+),
+top_pharmacy AS (
+  SELECT DISTINCT ON (bp.brand_slug) bp.brand_slug, c.pharmacy, COUNT(*) AS wins
+  FROM brand_products bp
+  JOIN cheapest c USING (product_key)
+  GROUP BY bp.brand_slug, c.pharmacy
+  ORDER BY bp.brand_slug, COUNT(*) DESC, c.pharmacy
+),
+-- The spelling shown: the most common one, preferring mixed case to capitals.
+names AS (
+  SELECT DISTINCT ON (brand_slug) brand_slug, brand
+  FROM offers
+  WHERE brand_slug IS NOT NULL
+  GROUP BY brand_slug, brand
+  ORDER BY brand_slug, (brand <> upper(brand)) DESC, COUNT(*) DESC, brand
+),
+pharmacies AS (
+  SELECT bp.brand_slug, COUNT(DISTINCT o.pharmacy) AS pharmacies
+  FROM brand_products bp
+  JOIN offers o USING (product_key)
+  GROUP BY bp.brand_slug
+)
+SELECT
+  bp.brand_slug AS slug,
+  n.brand AS name,
+  COUNT(*)::int AS products,
+  ph.pharmacies::int AS pharmacies,
+  MIN(p.low_price) AS min_price,
+  MAX(p.low_price) AS max_price,
+  MAX(p.updated_at) AS updated_at,
+  t.pharmacy AS top_pharmacy,
+  t.wins::int AS top_pharmacy_wins
+FROM brand_products bp
+JOIN products p USING (product_key)
+JOIN names n USING (brand_slug)
+JOIN pharmacies ph USING (brand_slug)
+LEFT JOIN top_pharmacy t USING (brand_slug)
+GROUP BY bp.brand_slug, n.brand, ph.pharmacies, t.pharmacy, t.wins;
+
+-- Lets REFRESH ... CONCURRENTLY keep serving the old rows while it runs.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_brand_pages_slug ON brand_pages (slug);
 `
