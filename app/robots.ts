@@ -10,6 +10,8 @@ export default function robots(): MetadataRoute.Robots {
     rules: { userAgent: "*", allow: "/", disallow: "/api/" },
     sitemap: [
       absoluteUrl("/sitemap.xml"),
+      absoluteUrl("/marca/sitemap.xml"),
+      absoluteUrl("/principio-ativo/sitemap.xml"),
       ...Array.from({ length: PRODUCT_SITEMAP_SHARDS }, (_, id) =>
         absoluteUrl(`/produto/sitemap/${id}.xml`)
       ),

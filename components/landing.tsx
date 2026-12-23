@@ -176,7 +176,13 @@ const FAQ = [
   },
 ]
 
-export function Landing({ numbers }: { numbers: React.ReactNode }) {
+export function Landing({
+  numbers,
+  brands,
+}: {
+  numbers: React.ReactNode
+  brands: React.ReactNode
+}) {
   return (
     <div className="overflow-x-clip text-balance">
       {/* Hero */}
@@ -420,6 +426,14 @@ export function Landing({ numbers }: { numbers: React.ReactNode }) {
             </p>
           </article>
         </div>
+      </section>
+
+      {/* Brands */}
+      <section className="scroll-mt-20 px-4 pb-20 sm:px-6" id="marcas">
+        <SectionHead eyebrow="Marcas" title="Comece por uma marca.">
+          As marcas com mais produtos comparados entre as farmácias.
+        </SectionHead>
+        {brands}
       </section>
 
       {/* Trust */}

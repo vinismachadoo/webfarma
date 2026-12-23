@@ -1,5 +1,6 @@
 import { resolveStores } from "@/lib/scrapers/stores"
 import { scrapeVtexStore } from "@/lib/scrapers/scrape-vtex"
+import { refreshCatalogViews } from "@/lib/db/catalog"
 
 function arg(name: string) {
   const index = process.argv.indexOf(name)
@@ -35,6 +36,10 @@ async function main() {
       `[${result.pharmacy}] concluído: ${result.upserted} ofertas em ${result.scrapedAt}`
     )
   }
+
+  // Brand pages count products and prices: bring them up to date.
+  await refreshCatalogViews()
+  console.log("páginas de marca atualizadas")
 
   process.exit(0)
 }

@@ -12,6 +12,7 @@ import { JsonLd } from "@/components/json-ld"
 import { LANDING_LINKS, Landing } from "@/components/landing"
 import { LandingNumbers } from "@/components/landing-numbers"
 import { LiveCatalog } from "@/components/live-catalog"
+import { PopularBrands } from "@/components/popular-brands"
 import { CatalogPagination } from "@/components/catalog-pagination"
 import { PageSizeSelect } from "@/components/page-size-select"
 import { MobileFilters } from "@/components/mobile-filters"
@@ -307,10 +308,9 @@ async function SearchResults({
       )}
 
       <CatalogPagination
+        href={(target) => catalogSearchHref(query, refine, target)}
         page={search.page}
         pageCount={search.pageCount}
-        query={query}
-        refine={refine}
       />
     </>
   )
@@ -362,6 +362,8 @@ export default async function Page({
             // Outside Suspense: the offer count is the LCP element, so it must
             // arrive in the first HTML instead of a streamed swap.
             numbers={<LandingNumbers />}
+            // Outside Suspense too: crawlers must find these links in the HTML.
+            brands={<PopularBrands />}
           />
         ) : (
           <div className="w-full px-4 py-6 sm:px-6">
