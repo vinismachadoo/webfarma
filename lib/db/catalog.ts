@@ -64,8 +64,26 @@ async function getDb() {
   return db
 }
 
+const DEADLOCK = "40P01"
+
+/**
+ * Saves the offers. Regrouping can update offers of other pharmacies, so two
+ * scrapes running at once may deadlock: Postgres cancels one, which runs again.
+ */
 export async function upsertOffers(offers: CatalogOffer[]) {
   if (offers.length === 0) return
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await saveOffers(offers)
+    } catch (error) {
+      if ((error as { code?: string }).code !== DEADLOCK || attempt === 3) {
+        throw error
+      }
+    }
+  }
+}
+
+async function saveOffers(offers: CatalogOffer[]) {
   const pool = await getDb()
   const db = await pool.connect()
   try {
@@ -85,7 +103,7 @@ const nullIfEmpty = <T,>(list: T[]) => (list.length ? list : null)
 async function writeOffers(db: PoolClient, offers: CatalogOffer[]) {
   const keys = offers.map((o) => `${o.pharmacy}:${o.skuId}`)
   const existing = await db.query(
-    `SELECT pharmacy, sku_id, price, list_price, normalized_ean, normalized_name,
+    `SELECT pharmacy, sku_id, normalized_ean, normalized_name,
        ms_registry, product_key FROM offers
      WHERE (pharmacy, sku_id) IN (SELECT unnest($1::text[]), unnest($2::text[]))`,
     [offers.map((o) => o.pharmacy), offers.map((o) => o.skuId)]
@@ -94,8 +112,6 @@ async function writeOffers(db: PoolClient, offers: CatalogOffer[]) {
     existing.rows.map((row) => [
       `${row.pharmacy}:${row.sku_id}`,
       {
-        price: row.price as number | null,
-        listPrice: row.list_price as number | null,
         normalizedEan: row.normalized_ean as string | null,
         normalizedName: (row.normalized_name ?? "") as string,
         msRegistry: row.ms_registry as string | null,
@@ -170,54 +186,37 @@ async function writeOffers(db: PoolClient, offers: CatalogOffer[]) {
     )
   })
 
+  // One row per offer (pharmacy, sku_id), overwritten only if something changed.
+  const updated = columns.filter((c) => c !== "pharmacy" && c !== "sku_id")
+  const compared = updated.filter((c) => c !== "scraped_at")
   await db.query(
     `
       INSERT INTO offers (${columns.join(", ")})
       VALUES ${rows.join(", ")}
       ON CONFLICT (pharmacy, sku_id) DO UPDATE SET
-        product_id = EXCLUDED.product_id,
-        ean = EXCLUDED.ean,
-        normalized_ean = EXCLUDED.normalized_ean,
-        name = EXCLUDED.name,
-        normalized_name = EXCLUDED.normalized_name,
-        brand = EXCLUDED.brand,
-        active_ingredient = EXCLUDED.active_ingredient,
-        ms_registry = EXCLUDED.ms_registry,
-        slug = EXCLUDED.slug,
-        search_text = EXCLUDED.search_text,
-        price = EXCLUDED.price,
-        list_price = EXCLUDED.list_price,
-        available = EXCLUDED.available,
-        url = EXCLUDED.url,
-        image_url = EXCLUDED.image_url,
-        image_urls = EXCLUDED.image_urls,
-        category = EXCLUDED.category,
-        scraped_at = EXCLUDED.scraped_at,
-        brand_slug = EXCLUDED.brand_slug,
-        ingredient_slugs = EXCLUDED.ingredient_slugs
+        ${updated.map((c) => `${c} = EXCLUDED.${c}`).join(", ")}
+      WHERE (${compared.map((c) => `offers.${c}`).join(", ")})
+        IS DISTINCT FROM (${compared.map((c) => `EXCLUDED.${c}`).join(", ")})
     `,
     values
   )
 
+  // The offers left alone above: only the date they were last seen.
+  await db.query(
+    `UPDATE offers SET scraped_at = seen.scraped_at
+     FROM unnest($1::text[], $2::text[], $3::timestamptz[])
+       AS seen(pharmacy, sku_id, scraped_at)
+     WHERE offers.pharmacy = seen.pharmacy
+       AND offers.sku_id = seen.sku_id
+       AND offers.scraped_at <> seen.scraped_at`,
+    [
+      offers.map((o) => o.pharmacy),
+      offers.map((o) => o.skuId),
+      offers.map((o) => o.scrapedAt),
+    ]
+  )
+
   if (regroup) await regroupAffected(db, seeds)
-
-  const historyRows: string[] = []
-  const historyValues: unknown[] = []
-  offers.forEach((offer, i) => {
-    const prev = previous.get(keys[i])
-    const changed = !prev || prev.price !== offer.price || prev.listPrice !== offer.listPrice
-    if (!changed) return
-    const base = historyValues.length
-    historyRows.push(`($${base + 1}, $${base + 2}, $${base + 3}, $${base + 4}, $${base + 5})`)
-    historyValues.push(offer.pharmacy, offer.skuId, offer.price, offer.listPrice, offer.scrapedAt)
-  })
-
-  if (historyRows.length > 0) {
-    await db.query(
-      `INSERT INTO price_history (pharmacy, sku_id, price, list_price, scraped_at) VALUES ${historyRows.join(", ")}`,
-      historyValues
-    )
-  }
 }
 
 function toTsQuery(query: string) {
