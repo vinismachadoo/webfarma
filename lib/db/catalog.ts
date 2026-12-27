@@ -219,6 +219,67 @@ async function writeOffers(db: PoolClient, offers: CatalogOffer[]) {
   if (regroup) await regroupAffected(db, seeds)
 }
 
+/** A store's products, the ones checked longest ago first, with their SKUs. */
+export async function listStoreProducts(
+  pharmacy: PharmacySlug,
+  limit?: number
+) {
+  const db = await getDb()
+  const result = await db.query(
+    `SELECT product_id, array_agg(sku_id) AS sku_ids FROM offers
+     WHERE pharmacy = $1
+     GROUP BY product_id
+     ORDER BY MIN(scraped_at), product_id
+     LIMIT $2`,
+    [pharmacy, limit ?? null]
+  )
+  return result.rows.map((row) => ({
+    productId: String(row.product_id),
+    skuIds: row.sku_ids as string[],
+  }))
+}
+
+/**
+ * Writes the price and availability of existing offers, and nothing else.
+ * SKUs without an offer are ignored: scrapeVtexStore is what adds them.
+ */
+export async function updatePrices(offers: CatalogOffer[]) {
+  if (offers.length === 0) return 0
+  const db = await getDb()
+  const result = await db.query(
+    `UPDATE offers SET price = seen.price, list_price = seen.list_price,
+       available = seen.available, scraped_at = seen.scraped_at
+     FROM unnest($1::text[], $2::text[], $3::float8[], $4::float8[],
+       $5::bool[], $6::timestamptz[])
+       AS seen(pharmacy, sku_id, price, list_price, available, scraped_at)
+     WHERE offers.pharmacy = seen.pharmacy AND offers.sku_id = seen.sku_id`,
+    [
+      offers.map((o) => o.pharmacy),
+      offers.map((o) => o.skuId),
+      offers.map((o) => o.price),
+      offers.map((o) => o.listPrice),
+      offers.map((o) => o.available),
+      offers.map((o) => o.scrapedAt),
+    ]
+  )
+  return result.rowCount ?? 0
+}
+
+/** For offers the store no longer lists. Keeps their last price. */
+export async function markUnavailable(
+  pharmacy: PharmacySlug,
+  skuIds: string[],
+  checkedAt: string
+) {
+  if (skuIds.length === 0) return
+  const db = await getDb()
+  await db.query(
+    `UPDATE offers SET available = false, scraped_at = $3
+     WHERE pharmacy = $1 AND sku_id = ANY($2::text[])`,
+    [pharmacy, skuIds, checkedAt]
+  )
+}
+
 function toTsQuery(query: string) {
   return query
     .trim()

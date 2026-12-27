@@ -1,4 +1,4 @@
-import { upsertOffers } from "@/lib/db/catalog"
+import { updatePrices, upsertOffers } from "@/lib/db/catalog"
 import {
   categorySearchPath,
   flattenCategoryLeaves,
@@ -89,12 +89,12 @@ export async function refreshVtexProduct(
   productId: string
 ): Promise<CatalogOffer[]> {
   const client = new VtexCatalogClient(store, 0)
-  const product = await client.productById(productId)
+  const [product] = await client.productsByIds([productId])
   if (!product) return []
 
   const scrapedAt = new Date().toISOString()
   const offers = mapVtexProduct(store, product, scrapedAt)
-  if (offers.length > 0) await upsertOffers(offers)
+  await updatePrices(offers)
   return offers
 }
 

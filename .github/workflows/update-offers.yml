@@ -1,4 +1,4 @@
-name: Scrape diário
+name: update-offers
 
 on:
   schedule:
@@ -19,13 +19,13 @@ on:
           - indiana
           - drogasmil
       max-products:
-        description: Limite de ofertas por farmácia (vazio = catálogo inteiro)
+        description: Limite de produtos por farmácia (vazio = todos)
         type: string
 
 permissions:
   contents: read
 
-# Dois scrapes ao mesmo tempo dobrariam as requisições às lojas.
+# Compartilhado com scrape-new-offers: os dois ao mesmo tempo dobrariam as requisições às lojas.
 concurrency:
   group: scrape
 
@@ -49,11 +49,11 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Scrape
+      - name: Atualizar preços
         env:
           PHARMACY: ${{ matrix.pharmacy }}
           MAX_PRODUCTS: ${{ inputs.max-products }}
-        run: npm run "scrape:$PHARMACY" -- --full --skip-views ${MAX_PRODUCTS:+--max-products "$MAX_PRODUCTS"}
+        run: npm run "update:$PHARMACY" -- --skip-views ${MAX_PRODUCTS:+--max-products "$MAX_PRODUCTS"}
 
   refresh-views:
     name: Atualizar páginas de marca
