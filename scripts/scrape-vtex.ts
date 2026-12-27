@@ -37,6 +37,9 @@ async function main() {
     )
   }
 
+  // Runs of several pharmacies at once refresh the views only after the last.
+  if (hasFlag("--skip-views")) process.exit(0)
+
   // Brand pages count products and prices: bring them up to date.
   await refreshCatalogViews()
   console.log("páginas de marca atualizadas")

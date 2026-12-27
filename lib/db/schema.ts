@@ -98,14 +98,19 @@ CREATE TABLE IF NOT EXISTS offers (
   UNIQUE (pharmacy, sku_id)
 );
 
-CREATE TABLE IF NOT EXISTS price_history (
-  id BIGSERIAL PRIMARY KEY,
-  pharmacy TEXT NOT NULL,
-  sku_id TEXT NOT NULL,
-  price DOUBLE PRECISION,
-  list_price DOUBLE PRECISION,
-  scraped_at TIMESTAMPTZ NOT NULL
-);
+-- Postgres keeps the old copy of an updated row until VACUUM frees it, and each
+-- daily scrape updates every offer. The default (20% of the table) lets ~100 MB
+-- of copies pile up in a database close to its 1 GB limit: clean up at 3%.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_class
+    WHERE oid = 'offers'::regclass
+      AND 'autovacuum_vacuum_scale_factor=0.03' = ANY(reloptions)
+  ) THEN
+    ALTER TABLE offers SET (autovacuum_vacuum_scale_factor = 0.03);
+  END IF;
+END $$;
 
 DO $$
 BEGIN
@@ -139,7 +144,6 @@ CREATE INDEX IF NOT EXISTS idx_offers_ean ON offers (ean);
 CREATE INDEX IF NOT EXISTS idx_offers_normalized_ean ON offers (normalized_ean);
 CREATE INDEX IF NOT EXISTS idx_offers_ms_registry ON offers (ms_registry);
 CREATE INDEX IF NOT EXISTS idx_offers_pharmacy ON offers (pharmacy);
-CREATE INDEX IF NOT EXISTS idx_price_history_pharmacy_sku ON price_history (pharmacy, sku_id);
 
 -- Keys of the brand and the active ingredients each store gives an offer
 -- (brandSlug and ingredientSlugs in lib/catalog/normalize.ts), written with the
