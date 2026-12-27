@@ -1,0 +1,72 @@
+name: scrape-new-offers
+
+on:
+  schedule:
+    # Domingo e quarta às 09:17 em Brasília, depois do update-offers.
+    - cron: "17 12 * * 0,3"
+  workflow_dispatch:
+    inputs:
+      pharmacy:
+        description: Farmácia
+        type: choice
+        default: todas
+        options:
+          - todas
+          - pague-menos
+          - venancio
+          - pacheco
+          - sao-paulo
+          - indiana
+          - drogasmil
+      max-products:
+        description: Limite de ofertas por farmácia (vazio = catálogo inteiro)
+        type: string
+
+permissions:
+  contents: read
+
+# Compartilhado com update-offers: os dois ao mesmo tempo dobrariam as requisições às lojas.
+concurrency:
+  group: scrape
+
+env:
+  DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+jobs:
+  scrape:
+    name: ${{ matrix.pharmacy }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    strategy:
+      # Uma loja fora do ar não interrompe as outras.
+      fail-fast: false
+      matrix:
+        pharmacy: ${{ fromJSON((inputs.pharmacy || 'todas') == 'todas' && '["pague-menos","venancio","pacheco","sao-paulo","indiana","drogasmil"]' || format('["{0}"]', inputs.pharmacy)) }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Scrape
+        env:
+          PHARMACY: ${{ matrix.pharmacy }}
+          MAX_PRODUCTS: ${{ inputs.max-products }}
+        run: npm run "scrape:$PHARMACY" -- --full --skip-views ${MAX_PRODUCTS:+--max-products "$MAX_PRODUCTS"}
+
+  refresh-views:
+    name: Atualizar páginas de marca
+    needs: scrape
+    # Também quando alguma loja falhou: as outras têm preços novos.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run db:refresh-views
