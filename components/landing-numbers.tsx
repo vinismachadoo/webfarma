@@ -1,5 +1,5 @@
 import { PharmacyLogo } from "@/components/pharmacy-logo"
-import { countOffers, countOffersByPharmacy } from "@/lib/db/catalog"
+import { countOffersByPharmacy } from "@/lib/db/catalog"
 import { PHARMACIES } from "@/lib/pharmacies"
 
 const sectionClass = "border-y bg-card/50 px-4 py-8 sm:px-6"
@@ -7,10 +7,8 @@ const innerClass =
   "mx-auto flex max-w-xs flex-col items-center gap-6 text-center"
 
 export async function LandingNumbers() {
-  const [total, byPharmacy] = await Promise.all([
-    countOffers(),
-    countOffersByPharmacy(),
-  ])
+  const byPharmacy = await countOffersByPharmacy()
+  const total = byPharmacy.reduce((sum, row) => sum + row.count, 0)
 
   return (
     <section aria-label="Catálogo em números" className={sectionClass}>

@@ -163,6 +163,14 @@ CREATE TABLE IF NOT EXISTS ingredient_names (
   name TEXT NOT NULL
 );
 
+-- Offers of each store, for the landing page: counting ~300k rows on every visit
+-- is wasteful, and the numbers only change when a scrape adds offers. Refreshed
+-- with the views below (refreshCatalogViews).
+CREATE MATERIALIZED VIEW IF NOT EXISTS pharmacy_counts AS
+SELECT pharmacy, COUNT(*)::int AS offers FROM offers GROUP BY pharmacy;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_pharmacy_counts_pharmacy ON pharmacy_counts (pharmacy);
+
 -- CREATE ... IF NOT EXISTS keeps an old definition: "npm run db:migrate-slugs"
 -- drops and recreates the views.
 ${catalogPagesView(
