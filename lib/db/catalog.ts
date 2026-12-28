@@ -441,20 +441,15 @@ function buildGroup(key: string, offers: CatalogOffer[]): ComparisonGroup {
   }
 }
 
-export async function countOffers() {
-  const db = await getDb()
-  const result = await db.query(`SELECT COUNT(*) as count FROM offers`)
-  return Number(result.rows[0].count)
-}
-
+/** From the pharmacy_counts view: as of the last refreshCatalogViews. */
 export async function countOffersByPharmacy() {
   const db = await getDb()
   const result = await db.query(
-    `SELECT pharmacy, COUNT(*) as count FROM offers GROUP BY pharmacy ORDER BY pharmacy`
+    `SELECT pharmacy, offers FROM pharmacy_counts ORDER BY pharmacy`
   )
   return result.rows.map((row) => ({
     pharmacy: row.pharmacy as PharmacySlug,
-    count: Number(row.count),
+    count: Number(row.offers),
   }))
 }
 
@@ -773,6 +768,7 @@ export async function refreshCatalogViews() {
     await refreshIngredientNames(db)
     await db.query(`REFRESH MATERIALIZED VIEW CONCURRENTLY brand_pages`)
     await db.query(`REFRESH MATERIALIZED VIEW CONCURRENTLY ingredient_pages`)
+    await db.query(`REFRESH MATERIALIZED VIEW CONCURRENTLY pharmacy_counts`)
   } finally {
     db.release()
   }
