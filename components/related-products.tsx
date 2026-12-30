@@ -6,8 +6,8 @@ import { catalogPageHref } from "@/lib/catalog/format"
 import {
   listCatalogPageProducts,
   listSameIngredientProducts,
-  type CatalogPage,
-} from "@/lib/db/catalog"
+} from "@/lib/db/cached"
+import type { CatalogPage } from "@/lib/db/catalog"
 import { joinNames } from "@/lib/seo"
 
 const LIMIT = 6

@@ -12,11 +12,8 @@ import { MobileSearch, SiteHeader } from "@/components/site-header"
 import { catalogPageHref, catalogPageLabel } from "@/lib/catalog/format"
 import { MIN_PRODUCTS_PER_CATALOG_PAGE } from "@/lib/catalog/indexing"
 import { parsePage } from "@/lib/catalog/refine"
-import {
-  getCatalogPage,
-  listCatalogPageProducts,
-  type CatalogPageKind,
-} from "@/lib/db/catalog"
+import { getCatalogPage, listCatalogPageProducts } from "@/lib/db/cached"
+import type { CatalogPageKind } from "@/lib/db/catalog"
 import { catalogPageDescription, catalogPageSubject } from "@/lib/seo"
 import { OPEN_GRAPH_DEFAULTS } from "@/lib/site"
 

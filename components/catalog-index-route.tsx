@@ -6,11 +6,8 @@ import { MobileSearch, SiteHeader } from "@/components/site-header"
 import { catalogPageHref, catalogPageLabel } from "@/lib/catalog/format"
 import { MIN_PRODUCTS_PER_CATALOG_PAGE } from "@/lib/catalog/indexing"
 import { stripAccents } from "@/lib/catalog/normalize"
-import {
-  listCatalogPages,
-  type CatalogPage,
-  type CatalogPageKind,
-} from "@/lib/db/catalog"
+import { listCatalogLinks } from "@/lib/db/cached"
+import type { CatalogPageKind } from "@/lib/db/catalog"
 import { OPEN_GRAPH_DEFAULTS } from "@/lib/site"
 
 const INDEXES = {
@@ -63,11 +60,11 @@ export function catalogIndexRoute(kind: CatalogPageKind) {
   }
 
   async function CatalogIndexRoute() {
-    const pages = await listCatalogPages(kind, {
+    const pages = await listCatalogLinks(kind, {
       minProducts: MIN_PRODUCTS_PER_CATALOG_PAGE,
       order: "name",
     })
-    const sections = new Map<string, CatalogPage[]>()
+    const sections = new Map<string, typeof pages>()
     for (const page of pages.sort((a, b) =>
       a.name.localeCompare(b.name, "pt-BR", { sensitivity: "base" })
     )) {
