@@ -371,6 +371,14 @@ export async function searchCatalog(
   }
 }
 
+// What rowToOffer reads. Never SELECT *: search_vector and search_text only
+// serve the search itself, are a large part of each row, and Neon bills the
+// bytes that leave the database.
+const OFFER_COLUMNS = `pharmacy, product_id, sku_id, ean, normalized_ean, name,
+  normalized_name, brand, active_ingredient, ms_registry, slug, price,
+  list_price, available, url, image_url, image_urls, category, scraped_at,
+  product_key`
+
 /** Full data of one page of products, keeping the order of the rows. */
 async function loadPage(
   rows: Array<{ key: string; name?: string }>,
@@ -379,7 +387,7 @@ async function loadPage(
   if (rows.length === 0) return []
   const db = await getDb()
   const result = await db.query(
-    `SELECT * FROM offers
+    `SELECT ${OFFER_COLUMNS} FROM offers
      WHERE product_key = ANY($1::text[])
        AND (cardinality($2::text[]) = 0 OR pharmacy = ANY($2::text[]))
      ORDER BY available DESC, price ASC NULLS LAST, id`,
@@ -499,7 +507,8 @@ function rowToOffer(row: Record<string, unknown>): CatalogOffer {
     activeIngredient: (row.active_ingredient as string | null) ?? null,
     msRegistry: (row.ms_registry as string | null) ?? null,
     slug: (row.slug as string | null) ?? null,
-    searchText: String(row.search_text ?? ""),
+    // Not read from the database: only the scrapers write it.
+    searchText: "",
     price: row.price == null ? null : Number(row.price),
     listPrice: row.list_price == null ? null : Number(row.list_price),
     available: Boolean(row.available),
@@ -539,7 +548,7 @@ export async function getProductGroup(key: string): Promise<ComparisonGroup | nu
   const db = await getDb()
   const select = (where: string) =>
     db.query(
-      `SELECT * FROM offers WHERE product_key = ${where}
+      `SELECT ${OFFER_COLUMNS} FROM offers WHERE product_key = ${where}
        ORDER BY available DESC, price ASC NULLS LAST, id`,
       [key]
     )

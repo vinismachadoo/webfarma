@@ -32,11 +32,8 @@ import {
 import { MIN_PRODUCTS_PER_CATALOG_PAGE } from "@/lib/catalog/indexing"
 import { brandSlug, parseIngredients } from "@/lib/catalog/normalize"
 import { catalogSearchHref } from "@/lib/catalog/refine"
-import {
-  findCatalogPages,
-  getProductGroup,
-  type CatalogPage,
-} from "@/lib/db/catalog"
+import { findCatalogPages, getProductGroup } from "@/lib/db/cached"
+import type { CatalogPage } from "@/lib/db/catalog"
 import { PHARMACIES } from "@/lib/pharmacies"
 import {
   isIndexable,
